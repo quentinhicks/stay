@@ -1,0 +1,6 @@
+# What the installed Windows app is built from (client.spec). The server's own
+# libraries (gspread, google-auth) are left out: it never runs a server.
+flask>=3,<4
+pywebview==6.2.1
+tzdata
+pyinstaller==6.22.3

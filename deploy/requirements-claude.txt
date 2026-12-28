@@ -1,0 +1,6 @@
+# What claude_api.py needs, installed by the app itself the first time a Claude
+# API key is used (claude_api.ensure). Kept out of requirements.txt: without a
+# key none of it is loaded.
+anthropic>=2.25,<3
+pillow
+pillow-heif

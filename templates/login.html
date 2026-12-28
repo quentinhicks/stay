@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  
+  <meta name="referrer" content="same-origin">
+  <title>{{ 'Choose a password' if new else 'Sign in' }}</title>
+  <link rel="icon" href="/static/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  {% include '_styles.html' %}
+  <style>
+    html, body { min-height: 100%; }
+    body.lg-body { background: var(--bg); color: var(--text-primary); overflow: auto; margin: 0;
+      padding: max(48px, env(safe-area-inset-top)) 20px 24px; }
+    .lg { max-width: 360px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .lg h1 { font-size: 22px; font-weight: 600; margin: 0; }
+    .lg p { font-size: 15px; line-height: 1.5; margin: 0; color: var(--text-secondary); }
+    .lg label { font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+    
+    .lg input { font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid var(--text-secondary); background: var(--surface); color: var(--text-primary); }
+    .lg button { font: inherit; font-size: 16px; font-weight: 600; padding: 12px; border-radius: 10px;
+      border: 1px solid var(--text-secondary); background: var(--text-primary); color: var(--bg); cursor: pointer; }
+    .lg .lg-bad { color: var(--danger); }
+  </style>
+</head>
+<body class="lg-body">
+  <form class="lg" method="post" action="/login">
+    {% if new and not code %}
+    <h1>Almost there</h1>
+    <p>This copy has no password yet. Open the setup link you were sent to choose one.</p>
+    {% else %}
+    <h1>{{ 'Choose a password' if new else 'Sign in' }}</h1>
+    {% if new %}<p>It keeps everyone else out of what you write here. You will be asked for it once on each device.</p>{% endif %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input type="hidden" name="code" value="{{ code }}">
+    
+    <input type="text" name="username" value="me" autocomplete="username" hidden>
+    <label>Password
+      <input type="password" name="password" required autofocus
+        {% if new %}minlength="{{ least }}" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}></label>
+    {% if new %}<label>Password again
+      <input type="password" name="again" required autocomplete="new-password"></label>
+    <p>At least {{ least }} characters. Let your phone save it: there is no email to reset it with.</p>{% endif %}
+    <button>{{ 'Save and open the app' if new else 'Sign in' }}</button>
+    {% endif %}
+    {% if error %}<p class="lg-bad" role="alert">{{ error }}</p>{% endif %}
+  </form>
+</body>
+</html>

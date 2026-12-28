@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Replan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  {% include '_styles.html' %}
+</head>
+<body class="nt-body">
+  
+  <div id="nt-card" class="hidden">
+    <div class="nt-app"><span>STAY</span>
+      <button id="nt-close" title="Close" aria-label="Close">✕</button></div>
+    <div id="nt-name"></div>
+    <div id="nt-hours"></div>
+    <div id="nt-task"></div>
+    <button id="nt-replan" class="be-btn-secondary">Replan</button>
+    <button id="nt-answer" class="be-btn-secondary" hidden>Answer</button>
+  </div>
+  
+  <div id="nt-plan" class="hidden">
+    <div class="nt-head"><span id="nt-date"></span>
+      <button id="nt-undo" class="be-btn-secondary" disabled>Undo</button>
+      <button id="nt-done" class="be-btn-secondary">Done</button></div>
+    <div id="nt-scroll"><div id="nt-day"></div></div>
+  </div>
+  <script src="/static/common.js"></script>
+  <script src="/static/replan.js"></script>
+  <script src="/static/notice.js"></script>
+</body>
+</html>

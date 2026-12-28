@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
+  <title>STAY</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  
+  
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.8.19/css/core.css" media="print" onload="this.media='all'">
+  <script type="module" async src="https://cdn.jsdelivr.net/npm/@ionic/core@8.8.19/dist/ionic/ionic.esm.js"></script>
+  {% include '_styles.html' %}
+  
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0d0d0d">
+  
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <meta name="apple-mobile-web-app-title" content="Tracker">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+</head>
+<body>
+  
+  <nav id="top-nav">
+    
+    <span class="tn-title"></span>
+    <div class="tn-tabs">
+      <button class="tn-tab" data-nav="" data-label="Now">Now</button>
+      <button class="tn-tab" data-nav="calendar" data-label="Calendar">Calendar</button>
+      <button class="tn-tab" data-nav="map" data-label="Horizons">Horizons</button>
+      <button class="tn-tab" data-nav="lists" data-label="Lists" id="tn-lists">Lists</button>
+      <button class="tn-tab hidden" data-nav="social" data-label="Social" id="tn-social">Social</button>
+    </div>
+    
+    <div class="tn-where hidden" data-page="calendar"><div id="cal-where"></div></div>
+    <div class="tn-where hidden" data-page="map"><button id="hz-pill" class="tn-pill"></button></div>
+    <span class="tn-gap"></span>
+    <div class="tn-tools hidden" data-page="calendar">
+      <button id="cal-filter" class="tn-pill"></button>
+      <label class="tn-search" id="cal-search" title="Find an event, or a block in a day’s plan"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="cal-q" placeholder="Search" autocomplete="off"></label>
+    </div>
+    
+    <div class="tn-tools hidden" data-page="map">
+      <button id="map-filter" class="tn-pill"></button>
+      <label class="tn-search" id="map-search" title="Search the projects"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="map-q" placeholder="Search" autocomplete="off">
+        <span id="map-q-count" class="count tn-count"></span></label>
+    </div>
+    
+    <div class="tn-tools hidden" data-page="lists">
+      <button id="ref-view" class="tn-pill"></button>
+      <label class="tn-search" id="ref-search" title="Find a list or document"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="ref-q" placeholder="Search" autocomplete="off"></label>
+    </div>
+    
+    <button id="eg-undo" class="tn-icon" title="Undo · Ctrl+Z" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+    </button>
+    <button id="eg-panel-btn" class="tn-icon"></button>
+    <button id="help-open" class="tn-icon hidden" title="Help with this page" aria-label="Help">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 4"/><path d="M12 17.4v.1"/></svg>
+    </button>
+    <button class="tn-icon tn-gear" data-nav="settings" title="Settings">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+    </button>
+  </nav>
+  
+  <div id="app">
+    <div id="engage-root">
+      <div id="engage-header"></div>
+      <div id="engage-body"></div>
+      <div id="now-help"></div>
+      
+      <div id="clarify-sheet-backdrop" class="sheet-backdrop hidden"></div>
+      <div id="clarify-sheet" class="sheet dock-panel hidden"></div>
+    </div>
+  </div>
+
+  
+  <div id="cal-filter-menu" class="tn-menu hidden"></div>
+  <div id="cal-hits" class="tn-menu hidden"></div>
+  <div id="cal-overlay" class="m-overlay hidden">
+    <div id="cal-strips">
+      <div id="deadlines-strip"></div>
+    </div>
+    
+    <div id="right-panel">
+      <div class="tl-header">
+        
+        <div class="tl-nav" id="tl-nav"></div>
+        <div class="tl-refresh-area">
+          <button class="tl-refresh-btn" id="tl-add-event">+ Event</button>
+          <button class="tl-refresh-btn" id="refresh-btn" title="Refresh the calendar feed">↻</button>
+          <span id="fetch-status"></span>
+        </div>
+      </div>
+      <div id="tl-allday-strip"></div>
+      <div id="tl-body">
+        <div id="tl-grid"></div>
+        <div id="tl-blocks-layer"></div>
+        <div id="tl-gcal-layer"></div>
+        <div id="tl-qr-layer"></div>
+        <div id="tl-current-time"></div>
+      </div>
+    </div>
+    
+    <div id="cal-week"></div>
+    
+    <aside id="cal-groups"></aside>
+  </div>
+
+  
+  <div id="now-full" class="m-overlay hidden">
+    <div id="now-full-body"></div>
+  </div>
+
+  
+  <div id="ctx-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="ctx-sheet" class="sheet pop-panel hidden"></div>
+
+  
+  <div id="coach-prefs-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="coach-prefs-sheet" class="sheet pop-panel hidden" role="dialog" aria-label="Coach preferences"></div>
+
+  <div id="ev-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="ev-sheet" class="sheet pop-panel hidden"></div>
+  <div id="en-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="en-sheet" class="sheet pop-panel hidden"></div>
+  
+  <div id="dp-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="dp-sheet" class="sheet dock-panel hidden"></div>
+
+  
+  <div id="ex-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="ex-sheet" class="sheet pop-panel hidden"></div>
+
+  
+  <div id="gate-pop-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="gate-pop" class="pop-panel hidden"></div>
+
+  
+  <div id="event-pop-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="event-pop" class="pop-panel hidden"></div>
+
+  
+  <div id="oc-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="oc-sheet" class="sheet pop-panel hidden"></div>
+
+  
+  <div id="tab-lists" class="m-overlay hidden">
+    
+    <div id="ref-body"></div>
+  </div>
+
+  <div id="tab-social" class="m-overlay hidden">
+    <div id="social-body"></div>
+  </div>
+
+  
+  
+  <div id="map-filter-menu" class="tn-menu hidden"></div>
+  <div id="hz-menu" class="tn-menu hidden"></div>
+  <div id="ref-view-menu" class="tn-menu hidden"></div>
+  <div id="ref-hits" class="tn-menu hidden"></div>
+  
+  <div id="map-overlay" class="hidden">
+    <div id="map-modal">
+      
+      <button id="map-close" class="modal-close-btn hidden">✕</button>
+      <div id="map-body"></div>
+    </div>
+  </div>
+
+  
+  <div id="modal-overlay" class="hidden">
+    <div id="block-editor-modal">
+      <div class="modal-header">
+        <button id="be-back" class="be-back hidden">‹ Settings</button>
+        <span class="modal-title" id="be-title">Settings</span>
+        <span class="be-head-spacer"></span>
+        <button id="modal-close" class="modal-close-btn">✕</button>
+      </div>
+
+      
+      <div id="be-index"></div>
+
+      
+      <div id="be-panes" class="hidden">
+        <div class="be-sec-head">
+          <div class="be-sec-title" id="be-sec-title"></div>
+          <div class="be-sec-desc" id="be-sec-desc"></div>
+        </div>
+
+        <section class="be-section" data-betab-panel="today">
+          <div id="today-body"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="tracking">
+          <div id="tracking-body"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="blocks">
+          <div id="be-blocks-list" class="be-list"></div>
+          
+          <div class="be-list">
+            <div class="be-set-row">
+              <span class="be-set-name">Export blocks</span>
+              <button id="be-download-ics-btn" class="be-btn-secondary">Download .ics (8 weeks)</button>
+            </div>
+          </div>
+          <div id="be-ics-status" class="be-push-status"></div>
+        </section>
+
+        
+        <section class="be-section" data-betab-panel="times">
+          <div id="be-times-section"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="recurring">
+          <div id="be-recurring-list" class="be-list"></div>
+        </section>
+
+        
+        <section class="be-section" data-betab-panel="occasions">
+          <div id="be-occasions-list" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="areas">
+          <div id="be-areas-list" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="locations">
+          <div id="be-loc-section"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="qr">
+          
+          <iframe id="gates-frame" class="gates-frame" title="Gates"></iframe>
+          <div id="be-qr-section"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="calendars">
+          <div id="be-calendars-list" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="metrics">
+          
+          <div id="be-metrics-list" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="config">
+          <div id="be-config-list" class="be-list"></div>
+          <div id="be-config-status" class="be-push-status"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="help">
+          <div id="be-help"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="about">
+          <div id="be-about" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="coach">
+          <div id="be-coach"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="changes">
+          <div id="be-changes"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="requests">
+          <div id="be-requests" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="assistant">
+          <div id="be-assistant" class="be-list"></div>
+        </section>
+
+        <section class="be-section" data-betab-panel="display">
+          <div class="be-list">
+            <div class="be-set-row">
+              <span class="be-set-name">Theme</span>
+              <button class="be-btn-secondary be-display-btn" id="theme-toggle">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path id="theme-icon-moon" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                  <g id="theme-icon-sun" class="hidden">
+                    <circle cx="12" cy="12" r="4"/>
+                    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+                  </g>
+                </svg>
+                <span id="theme-label">Dark</span>
+              </button>
+            </div>
+            <div class="be-set-row">
+              <span class="be-set-name">Timezone</span>
+              <select id="tz-select" class="be-tz-select"></select>
+            </div>
+            <div class="be-set-row">
+              <span class="be-set-name">NOW panel</span>
+              <button class="be-btn-secondary be-display-btn" id="panel-toggle">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <g id="panel-icon-on">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </g>
+                  <g id="panel-icon-off" class="hidden">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                    <line x1="1" y1="1" x2="23" y2="23"/>
+                  </g>
+                </svg>
+                <span id="panel-toggle-label">Panel</span>
+              </button>
+            </div>
+            
+            <div class="be-set-row">
+              <span class="be-set-name">Notification when a plan block starts</span>
+              <button class="be-btn-secondary be-display-btn" id="notice-toggle" role="switch"></button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="se-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="se-sheet" class="sheet pop-panel hidden"></div>
+
+  
+  <div id="sp-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="sp-sheet" class="sheet pop-panel hidden"></div>
+
+  
+  <div id="global-bar"></div>
+  
+  <ion-tab-bar id="tab-dock"></ion-tab-bar>
+
+
+
+  <script src="/static/common.js"></script>
+  <script src="/static/replan.js"></script>
+  
+  <script src="/static/app/appearance.js"></script>
+  <script src="/static/app/sheets.js"></script>
+  <script src="/static/app/state.js"></script>
+  <script src="/static/app/dates.js"></script>
+  <script src="/static/app/items.js"></script>
+  <script src="/static/app/gestures.js"></script>
+  <script src="/static/app/strip-menus.js"></script>
+  <script src="/static/app/markdown.js"></script>
+  <script src="/static/app/timeline.js"></script>
+  <script src="/static/app/day-plan.js"></script>
+  <script src="/static/app/calendar-day.js"></script>
+  <script src="/static/app/calendar-cards.js"></script>
+  <script src="/static/app/calendar-week.js"></script>
+  <script src="/static/app/calendar-view.js"></script>
+  <script src="/static/app/capture-bar.js"></script>
+  <script src="/static/app/groupings.js"></script>
+  <script src="/static/app/settings.js"></script>
+  <script src="/static/app/settings-sheet.js"></script>
+  <script src="/static/app/settings-kinds.js"></script>
+  <script src="/static/app/settings-gates.js"></script>
+  <script src="/static/app/settings-lists.js"></script>
+  <script src="/static/app/object-menu.js"></script>
+  <script src="/static/app/navigation.js"></script>
+  <script src="/static/app/lists.js"></script>
+  <script src="/static/app/entry-sheets.js"></script>
+  <script src="/static/app/social.js"></script>
+  <script src="/static/app/coach.js"></script>
+  <script src="/static/app/gate-details.js"></script>
+  <script src="/static/app/tracking.js"></script>
+  <script src="/static/app/projects.js"></script>
+  <script src="/static/app/horizons.js"></script>
+  <script src="/static/app/projects-keys.js"></script>
+  <script src="/static/app/schedule-picker.js"></script>
+  <script src="/static/app/now.js"></script>
+  <script src="/static/app/photo-gates.js"></script>
+  <script src="/static/app/todo-list.js"></script>
+  <script src="/static/app/clarify.js"></script>
+  <script src="/static/app/clarify-flows.js"></script>
+  <script src="/static/app/clarify-picking.js"></script>
+  <script src="/static/app/clarify-filing.js"></script>
+  <script src="/static/app/clarify-form.js"></script>
+  <script src="/static/app/offline.js"></script>
+  <script src="/static/app/startup.js"></script>
+  <script src="/static/changes.js"></script>
+  <script src="/static/help.js"></script>
+</body>
+</html>

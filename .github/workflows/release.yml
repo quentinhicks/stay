@@ -1,0 +1,105 @@
+# A version of the app, tested and then released. Started by its tag, which only
+# the author's publishing pushes. Servers install what is released and nothing
+# else, so a version that fails here reaches nobody.
+#
+# It holds no secret and asks for none: what it uses is this repository's own
+# short-lived token, and only the last job may write with it. A pull request
+# starts nothing.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+# Not `release`: tried out in the private repository, it would take the place of
+# a waiting run there that updates the author's own apps.
+concurrency:
+  group: public-release
+  cancel-in-progress: false
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: The libraries this version is tested with, written down
+        run: |
+          [ "v$(cat VERSION)" = "$GITHUB_REF_NAME" ]
+          /usr/bin/python3 -m venv /tmp/libraries
+          /tmp/libraries/bin/pip install -q flask gspread google-auth -r deploy/requirements-claude.txt
+          /tmp/libraries/bin/pip freeze > requirements.lock
+          cat requirements.lock
+      - name: What servers download
+        run: |
+          v="$(cat VERSION)"
+          mkdir -p "/tmp/make/stay-$v" out
+          git ls-files -z | grep -zvE '^(\.github/|docs/)' | xargs -0 cp --parents -t "/tmp/make/stay-$v"
+          cp requirements.lock "/tmp/make/stay-$v/"
+          tar -czf "out/stay-$v.tar.gz" --owner=0 --group=0 -C /tmp/make "stay-$v"
+          echo "$v $(sha256sum "out/stay-$v.tar.gz" | cut -d' ' -f1)" > out/version.txt
+          cp deploy/selfhost/stay out/stay
+      - name: The version servers have now
+        run: |
+          mkdir -p before
+          gh release download --repo "$GITHUB_REPOSITORY" --dir before -p version.txt -p 'stay-*.tar.gz' \
+            || echo "This is the first."
+      - name: Install it, update to it, break it, remove it
+        run: sudo STAY_TEST=1 /usr/bin/python3 deploy/selfhost/install_test.py out before
+      - uses: actions/upload-artifact@v6
+        with:
+          name: server
+          path: out
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Libraries
+        run: |
+          python -m venv build-env
+          build-env\Scripts\python -m pip install -q -r deploy/windows/requirements.txt
+          python -m venv test-env
+          test-env\Scripts\python -m pip install -q flask gspread google-auth pywebview playwright tzdata pillow
+      - name: Build
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION).Trim()
+          build-env\Scripts\pyinstaller --noconfirm --log-level WARN deploy/windows/client.spec
+          if ($LASTEXITCODE) { exit 1 }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source ?? "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /Q "/DVersion=$v" deploy\windows\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it, use it, remove it
+        run: test-env\Scripts\python deploy/windows/installer_test.py dist/STAYSetup.exe
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: dist/STAYSetup.exe
+
+  release:
+    needs: [server, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          path: built
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" built/server/* built/windows/* --verify-tag --latest \
+            --title "Version ${GITHUB_REF_NAME#v}" --notes-file notes.md

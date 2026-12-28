@@ -1,0 +1,623 @@
+#!/usr/bin/env bash
+# The app on a server of your own: installing it, and everything after that.
+#
+#   curl -fsSL https://github.com/quentinhicks/stay/releases/latest/download/stay | sudo bash -s install
+#   sudo stay help
+#
+# See deploy/selfhost/INSTALL.md. It talks to GitHub, for new versions, and to
+# Tailscale, for its address. Nothing about you or your server is sent to whoever
+# wrote it.
+#
+#   /opt/stay      the code, owned by root: releases/<version>, venvs, current
+#   /var/lib/stay  what is yours: data/ (the app's own account), before/ (the
+#                     data as it was before each update), private/ (backup keys)
+#
+# UPDATES (`stay update`, each night). A version is a GitHub release, and one
+# exists only after its tests passed. It is fetched and made ready beside the
+# running one, the app stops, the data is copied, and the new one starts. If that
+# does not answer as itself, the old one and its data are put back and the new
+# one is not tried again. What is running is a symbolic link, so a version is
+# never half in place. Root runs only files that root owns.
+set -euo pipefail
+
+OPT="${STAY_OPT:-/opt/stay}"
+VAR="${STAY_VAR:-/var/lib/stay}"
+ETC="${STAY_ETC:-/etc}"
+BIN="${STAY_BIN:-/usr/local/bin}"
+UNITS="$ETC/systemd/system"
+CONF="$ETC/stay.conf"
+DATA="$VAR/data"
+ACCOUNT=stay
+KEEP=2                      # copies of the data from before an update
+
+FROM="https://github.com/quentinhicks/stay"
+PORT=5100                   # on this machine only
+HTTPS_PORT=443              # what Tailscale publishes: 443, 8443 or 10000
+PRIVATE=no                  # yes: only devices signed in to your Tailscale
+# shellcheck source=/dev/null
+[ -f "$CONF" ] && . "$CONF"
+
+say() { printf '\n== %s\n' "$1"; }
+die() { echo "$1" >&2; exit 1; }
+as() { (cd / && runuser -u "$ACCOUNT" -- env HOME="$DATA" PT_DATA_DIR="$DATA" PT_COPY=1 PT_SELF_HOST=1 PYTHONDONTWRITEBYTECODE=1 "$@"); }
+state() { cat "$VAR/$1" 2>/dev/null || true; }
+version() { cat "$OPT/current/VERSION" 2>/dev/null || true; }
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+yes_to() { local a; read -r -p "$1 Type yes: " a < /dev/tty; [ "$a" = yes ]; }
+installed() { [ -L "$OPT/current" ] || die "It is not installed here."; }
+alone() { exec 9> "$VAR/lock"; flock -n 9 || die "An update or restore is running. Try again in a minute."; }
+
+# ── a version, made ready ─────────────────────────────────────
+latest() {      # "<version> <sha256>"
+  curl -fsSL --retry 3 -m 60 "$FROM/releases/latest/download/version.txt"
+}
+
+fetch() {       # <version> <sha256>
+  local v="$1" dir="$OPT/releases/$1" tmp
+  [ -f "$dir/VERSION" ] && return 0
+  tmp="$(mktemp -d "$OPT/fetch.XXXXXX")"
+  if ! { curl -fsSL --retry 3 -m 600 -o "$tmp/app.tar.gz" "$FROM/releases/download/v$v/stay-$v.tar.gz" \
+      && echo "$2  $tmp/app.tar.gz" | sha256sum --check --quiet \
+      && tar -xzf "$tmp/app.tar.gz" -C "$tmp" --no-same-owner --no-same-permissions \
+      && [ "$(cat "$tmp/stay-$v/VERSION")" = "$v" ]; }; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod -R u=rwX,go=rX "$tmp/stay-$v"
+  mkdir -p "$OPT/releases"
+  mv "$tmp/stay-$v" "$dir"
+  rm -rf "$tmp"
+}
+
+# The libraries of a version, exactly those it was tested with. Kept by what
+# they are, so most updates find theirs in place, and an upgrade of the
+# system's Python gets new ones.
+libraries() {   # <version>
+  local dir="$OPT/releases/$1" want venv
+  want="$( { python3 -V; cat "$dir/requirements.lock"; } | sha256sum | cut -c1-16)"
+  venv="$OPT/venvs/$want"
+  if ! [ -f "$venv/ready" ] || ! "$venv/bin/python" -c '' 2>/dev/null; then
+    rm -rf "$venv"
+    python3 -m venv "$venv" || return 1
+    "$venv/bin/pip" install --quiet --disable-pip-version-check --no-cache-dir -r "$dir/requirements.lock" || return 1
+    touch "$venv/ready"
+  fi
+  "$venv/bin/python" -m compileall -q "$dir" >/dev/null || true
+  ln -sfn "$venv" "$dir/venv.new" && mv -T "$dir/venv.new" "$dir/venv"
+}
+
+switch() { ln -sfn "$OPT/releases/$1" "$OPT/current.new" && mv -T "$OPT/current.new" "$OPT/current"; }
+
+# ── what runs ─────────────────────────────────────────────────
+# Written by the version that is starting, so a new one brings its own.
+write_units() {
+  local run="[Service]
+User=$ACCOUNT
+WorkingDirectory=$DATA
+Environment=PT_COPY=1 PT_SELF_HOST=1 PT_DATA_DIR=$DATA HOME=$DATA PYTHONPATH=$OPT/current PYTHONDONTWRITEBYTECODE=1
+Environment=QPA_BACKUP_STATUS=$VAR/backup-status.json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$DATA
+ProtectKernelTunables=true
+ProtectControlGroups=true"
+  mkdir -p "$UNITS"
+  cat > "$UNITS/stay.service" <<U
+[Unit]
+Description=STAY
+After=network-online.target
+Wants=network-online.target
+
+$run
+Environment=PT_HEADLESS=1 PT_HOST=127.0.0.1 PT_PORT=$PORT
+ExecStart=$OPT/current/venv/bin/python $OPT/current/app.py
+Restart=always
+RestartSec=5
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target
+U
+  cat > "$UNITS/stay-judge.service" <<U
+[Unit]
+Description=STAY, the gates' judge
+
+$run
+Type=oneshot
+ExecStart=$OPT/current/venv/bin/python $OPT/current/qr_judge.py
+U
+  cat > "$UNITS/stay-update.service" <<U
+[Unit]
+Description=STAY, a new version
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$BIN/stay update
+U
+  cat > "$UNITS/stay-backup.service" <<U
+[Unit]
+Description=STAY, the encrypted backup elsewhere
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=$VAR/private APP_DIR=$DATA STAGE=$VAR/private/stage ESCAPE_DIR=$VAR/private/escape
+Environment=STATUS_FILE=$VAR/backup-status.json ENV_FILE=$VAR/private/backup.env
+ExecStart=/bin/bash $OPT/current/deploy/qpa-backup.sh
+U
+  timer judge "OnBootSec=3min" "OnUnitActiveSec=5min"
+  timer update "OnCalendar=*-*-* 09:00 UTC" "RandomizedDelaySec=90min"
+  timer backup "OnCalendar=*-*-* 0/6:20 UTC" "RandomizedDelaySec=10min"
+  ln -sfn "$OPT/current/deploy/selfhost/stay" "$BIN/stay"
+  systemctl daemon-reload
+}
+timer() {       # <name> <when> <when>
+  cat > "$UNITS/stay-$1.timer" <<U
+[Unit]
+Description=STAY, $1
+
+[Timer]
+$2
+$3
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+U
+}
+
+# The version named answers, signed in, with its own number: neither the one
+# before it nor a page that only looks alive.
+answers() {     # <version>
+  local key
+  key="$(as "$OPT/current/venv/bin/python" "$OPT/current/access.py" key)" || return 1
+  for _ in $(seq "${STAY_WAIT:-60}"); do
+    printf 'Authorization: Bearer %s' "$key" \
+      | curl -fsS -m 5 -H @- "http://127.0.0.1:$PORT/api/settings" 2>/dev/null \
+      | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$1" 2>/dev/null \
+      && return 0
+    sleep 1
+  done
+  return 1
+}
+
+stop_all() { systemctl stop stay-judge.timer stay-judge.service stay 2>/dev/null || true; }
+start_all() { systemctl enable --quiet stay stay-judge.timer; systemctl restart stay || true; systemctl start stay-judge.timer; }
+
+# ── the data, copied and put back ─────────────────────────────
+save_data() {   # <folder>: the database and the settings file, with the app stopped
+  rm -rf "$1.part"
+  mkdir -p "$1.part"
+  if [ -f "$DATA/tracker.db" ]; then
+    python3 - "$DATA/tracker.db" "$1.part/tracker.db" <<'PY' || return 1
+import sqlite3, sys
+src, dest = sqlite3.connect(sys.argv[1]), sqlite3.connect(sys.argv[2])
+src.backup(dest)
+ok = dest.execute('PRAGMA quick_check').fetchone()[0]
+dest.close(); src.close()
+sys.exit(ok != 'ok')
+PY
+  fi
+  # Read as the app's account: root would follow a link the app had put there.
+  if [ -f "$DATA/config.json" ]; then (umask 077; as cat "$DATA/config.json" > "$1.part/config.json") || return 1; fi
+  rm -rf "$1"
+  mv "$1.part" "$1"
+}
+
+put_back() {    # <folder>
+  local f
+  # A version killed in the middle of a write leaves its journal, which SQLite
+  # would play into the database put in its place, and corrupt it.
+  rm -f "$DATA/tracker.db-journal" "$DATA/tracker.db-wal" "$DATA/tracker.db-shm"
+  for f in tracker.db config.json; do
+    [ -f "$1/$f" ] || continue
+    install -o "$ACCOUNT" -g "$ACCOUNT" -m 600 "$1/$f" "$DATA/$f.back"
+    mv -f "$DATA/$f.back" "$DATA/$f"
+  done
+}
+
+# ── updating ──────────────────────────────────────────────────
+note() { printf '%s  %s\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" "$1" > "$VAR/last-check"; echo "$1"; }
+
+go_back() {     # from the current version to the one before, with its data
+  local bad old
+  bad="$(version)" old="$(state previous)"
+  stop_all
+  put_back "$VAR/before/$bad"
+  switch "$old"
+  "$OPT/current/deploy/selfhost/stay" _units
+  echo "$bad" > "$VAR/refused"
+  rm -f "$VAR/pending" "$VAR/previous"
+  start_all
+}
+
+settle() {      # the version just switched to: keep it, or go back
+  local new old
+  new="$(version)" old="$(state previous)"
+  if answers "$new"; then
+    systemctl start stay-judge.timer
+    rm -f "$VAR/pending"
+    note "Updated from $old to $new."
+    # The version before stays, for `stay back`; older ones go.
+    local v used
+    for v in "$OPT"/releases/*; do
+      case "${v##*/}" in "$new"|"$old") ;; *) rm -rf "$v" ;; esac
+    done
+    used=" $(readlink "$OPT/releases/$new/venv" || true) $(readlink "$OPT/releases/$old/venv" || true) "
+    for v in "$OPT"/venvs/*; do
+      case "$used" in *" $v "*) ;; *) rm -rf "$v" ;; esac
+    done
+    # Named by version; what a restore or `back` set aside is theirs to remove.
+    find "$VAR/before" -mindepth 1 -maxdepth 1 -name '[0-9]*' -printf '%T@ %p\n' | sort -rn \
+      | tail -n +$((KEEP + 1)) | cut -d' ' -f2- | while read -r v; do rm -rf "$v"; done
+    return 0
+  fi
+  go_back
+  answers "$old" || { note "$new did not start, and $old did not come back either. See: sudo stay logs"; return 1; }
+  note "$new did not start, so $old is running again with its data. It will not be tried again."
+  return 1
+}
+
+update() {
+  local got v sum cur room need
+  installed; alone
+  cur="$(version)"
+  # The power went in the middle of the last one.
+  if [ -f "$VAR/pending" ]; then
+    if [ "$(state pending)" = "$cur" ]; then settle || exit 1; else rm -f "$VAR/pending"; start_all; fi
+    cur="$(version)"
+  fi
+  if ! "$OPT/current/venv/bin/python" -c '' 2>/dev/null; then      # the system's Python was upgraded
+    libraries "$cur" && start_all
+  fi
+  got="$(latest)" || { note "Could not reach $FROM. Still on $cur."; exit 1; }
+  read -r v sum <<< "$got"
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sum" =~ ^[0-9a-f]{64}$ ]] || { note "The answer from $FROM made no sense. Still on $cur."; exit 1; }
+  newer "$v" "$cur" || { note "$cur is the newest."; return 0; }
+  if [ "$v" = "$(state refused)" ] && [ "${1:-}" != --again ]; then
+    note "Still on $cur: $v did not start here. The next version will be tried."; return 0
+  fi
+  need=$(( $(du -sm "$DATA" | cut -f1) + 700 )) room="$(df -Pm "$VAR" | awk 'NR==2 {print $4}')"
+  [ "$room" -gt "$need" ] || { note "Not enough room on the disk for $v ($room MB free, $need needed). Still on $cur."; exit 1; }
+  if ! { fetch "$v" "$sum" && libraries "$v"; }; then
+    note "$v could not be made ready. Still on $cur, and it will be tried again."; exit 1
+  fi
+  stop_all
+  if ! save_data "$VAR/before/$v"; then
+    start_all; note "The data could not be copied first, so $v was not installed. Still on $cur."; exit 1
+  fi
+  echo "$cur" > "$VAR/previous"
+  echo "$v" > "$VAR/pending"
+  switch "$v"
+  "$OPT/current/deploy/selfhost/stay" _units
+  start_all
+  settle
+}
+
+back() {
+  local cur old
+  installed; alone
+  cur="$(version)" old="$(state previous)"
+  [ -n "$old" ] && [ -d "$OPT/releases/$old" ] && [ -d "$VAR/before/$cur" ] || die "There is no version to go back to."
+  echo "This puts back version $old and the data from just before $cur was installed:"
+  echo "  $(date -r "$VAR/before/$cur" '+%Y-%m-%d %H:%M %Z')"
+  echo "What was written in the app since then is saved to $VAR/before/since-$cur, and leaves the app."
+  yes_to "Go back?" || exit 1
+  stop_all
+  save_data "$VAR/before/since-$cur" || { start_all; die "The data could not be copied first. Nothing was changed."; }
+  go_back
+  answers "$old" || die "It did not start. See: sudo stay logs"
+  note "Went back from $cur to $old. The next version will be installed when there is one."
+}
+
+# ── the address ───────────────────────────────────────────────
+address() {
+  local dns
+  dns="$(tailscale status --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)" || return 1
+  [ -n "$dns" ] || return 1
+  [ "$HTTPS_PORT" = 443 ] && echo "https://$dns" || echo "https://$dns:$HTTPS_PORT"
+}
+
+set_config() {  # <name> <value>, in the app's config.json
+  as python3 - "$DATA/config.json" "$1" "$2" <<'PY'
+import json, os, sys
+path, name, value = sys.argv[1:]
+cfg = json.load(open(path)) if os.path.exists(path) else {}
+cfg[name] = value
+with os.fdopen(os.open(path + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+    json.dump(cfg, f, indent=2)
+os.replace(path + '.new', path)
+PY
+}
+
+setup_link() {
+  local link url
+  url="$(address)" || die "Tailscale is not connected. Run: sudo tailscale up"
+  link="$(as "$OPT/current/venv/bin/python" "$OPT/current/access.py" ${1:+"$1"})"
+  case "$link" in
+    /login*) echo "Open this link to choose your password. It works once:"; echo; echo "  $url$link"; echo ;;
+    *) echo "Your app is at:"; echo; echo "  $url"; echo ;;
+  esac
+}
+
+# ── installing ────────────────────────────────────────────────
+install_app() {
+  local got v sum url
+  [ -d /run/systemd/system ] && command -v apt-get >/dev/null || die "This needs Ubuntu or Debian."
+  [ -L "$OPT/current" ] && die "It is already installed. See: sudo stay help"
+  case "$FROM" in *@*) die "This file was not made by a release, so it does not know where to get the app." ;; esac
+  # What was asked for on the command line is remembered.
+  PRIVATE="${STAY_PRIVATE:-$PRIVATE}" HTTPS_PORT="${STAY_HTTPS_PORT:-$HTTPS_PORT}" PORT="${STAY_PORT:-$PORT}"
+  case "$HTTPS_PORT" in 443|8443|10000) ;; *) die "Tailscale publishes only ports 443, 8443 and 10000." ;; esac
+  if python3 -c 'import socket, sys; sys.exit(socket.socket().connect_ex(("127.0.0.1", int(sys.argv[1]))))' "$PORT" 2>/dev/null; then
+    die "Something on this server already uses port $PORT. Run it again with STAY_PORT=5101 before bash."
+  fi
+
+  say "Tools"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq curl ca-certificates python3 python3-venv restic gnupg >/dev/null
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || die "This needs Ubuntu 24.04 or newer (Python 3.12)."
+  # The smallest free servers have 1 GB of memory and nothing to fall back on.
+  if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 1900000 ] && [ -z "$(swapon --show --noheadings)" ] && [ ! -e /swapfile ]; then
+    if fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; then
+      echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    else
+      rm -f /swapfile
+    fi
+  fi
+
+  say "Tailscale, which gives this server its address"
+  command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
+  if ! address >/dev/null; then
+    echo "Open the link below, and sign in or make a free account."
+    tailscale up
+  fi
+  url="$(address)" || die "Tailscale is connected, but this server has no name there. Turn on MagicDNS at https://login.tailscale.com/admin/dns and run this again."
+  local taken
+  taken="$(tailscale serve status --json 2>/dev/null || true)"
+  if [[ "$taken" == *":$HTTPS_PORT\""* && "$taken" != *"127.0.0.1:$PORT\""* ]]; then
+    die "Tailscale already publishes something else on port $HTTPS_PORT here. Run it again with STAY_HTTPS_PORT=8443 before bash."
+  fi
+
+  say "The newest version"
+  id "$ACCOUNT" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin "$ACCOUNT"
+  install -d -m 755 "$OPT" "$OPT/venvs" "$OPT/releases" "$VAR"
+  install -d -m 700 "$VAR/before" "$VAR/private"
+  install -d -m 700 -o "$ACCOUNT" -g "$ACCOUNT" "$DATA"
+  printf 'FROM=%s\nPORT=%s\nHTTPS_PORT=%s\nPRIVATE=%s\n' "$FROM" "$PORT" "$HTTPS_PORT" "$PRIVATE" > "$CONF"
+  got="$(latest)" || die "Could not reach $FROM."
+  read -r v sum <<< "$got"
+  fetch "$v" "$sum" || die "Version $v could not be downloaded whole. Run this again."
+  echo "Version $v. Its libraries take a few minutes on a small server."
+  libraries "$v" || die "The libraries could not be installed. Run this again."
+  set_config app_url "$url"
+
+  say "Starting it"
+  switch "$v"
+  "$OPT/current/deploy/selfhost/stay" _units
+  start_all
+  answers "$v" || { rm -f "$OPT/current"; die "It did not start. See: journalctl -u stay"; }
+  systemctl enable --quiet --now stay-update.timer
+  note "Installed $v."
+
+  say "Its address"
+  publish
+  say "Done"
+  setup_link
+  echo "New versions install themselves at night. Everything else: sudo stay help"
+}
+
+publish() {
+  local how=funnel url
+  [ "$PRIVATE" = yes ] && how=serve
+  echo "If a link appears below, open it and press the button that allows this. It then goes on by itself."
+  tailscale "$how" --bg "--https=$HTTPS_PORT" "http://127.0.0.1:$PORT" \
+    || die "Tailscale could not publish it. When that is mended, run: sudo stay address"
+  url="$(address)"
+  set_config app_url "$url"
+  # The first request makes Tailscale fetch the certificate, which takes a moment.
+  for _ in $(seq "${STAY_WAIT:-30}"); do
+    curl -fsS -m 10 -o /dev/null "$url/login" 2>/dev/null && { echo "It answers at $url"; return 0; }
+    sleep 2
+  done
+  echo "It does not answer at $url yet. A new address can take ten minutes to reach everywhere."
+}
+
+# ── backups ───────────────────────────────────────────────────
+backup_file() { # <file>
+  local out="${1:-stay-$(date +%F).tar.gz}" tmp
+  installed
+  [ ! -e "$out" ] || die "$out is already there."
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "'"$tmp"'"' EXIT
+  save_data "$tmp/db" || die "The database could not be copied."
+  # In two steps: what is left out of the first would be left out of a second
+  # folder too, and the second is the database.
+  (umask 077
+    tar -cf "$tmp/all.tar" --exclude=./tracker.db --exclude='./tracker.db-*' --exclude=./config.json \
+      --exclude=./backups -C "$DATA" .
+    tar -rf "$tmp/all.tar" -C "$tmp/db" .
+    gzip -c "$tmp/all.tar" > "$out")
+  [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER" "$out"
+  echo "Everything in your app is in $out. It is not encrypted: keep it somewhere private."
+}
+
+restore_from() { # <folder that holds tracker.db>
+  local old
+  [ -f "$1/tracker.db" ] || die "There is no tracker.db in it."
+  python3 - "$1/tracker.db" <<'PY' || die "Its database is damaged. Nothing was changed."
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+sys.exit(c.execute('PRAGMA integrity_check').fetchone()[0] != 'ok'
+         or not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'setting'").fetchone())
+PY
+  yes_to "This replaces everything in the app on this server." || exit 1
+  old="$VAR/before/data-$(date +%Y%m%d-%H%M%S)"
+  stop_all
+  mv "$DATA" "$old"
+  install -d -m 700 -o "$ACCOUNT" -g "$ACCOUNT" "$DATA"
+  cp -R "$1/." "$DATA/"
+  chown -R "$ACCOUNT:$ACCOUNT" "$DATA"
+  chmod -R go= "$DATA"
+  set_config app_url "$(address || true)"
+  start_all
+  answers "$(version)" || die "It did not start. What was there before is in $old"
+  echo "Done. Your password is the one from then. What was there before is in $old"
+}
+
+restore_file() { # <file>
+  local tmp
+  installed; alone
+  [ -f "${1:-}" ] || die "Which file? sudo stay restore <file>"
+  tmp="$(mktemp -d "$VAR/restore.XXXXXX")"
+  trap 'rm -rf "'"$tmp"'"' EXIT
+  tar -xzf "$1" -C "$tmp" --no-same-owner || die "That file cannot be read."
+  restore_from "$tmp"
+}
+
+backups() {
+  local env="$VAR/private/backup.env" pass="$VAR/private/restic-password" url id secret region word tmp
+  installed
+  case "${1:-}" in
+    on)
+      echo "The guide (INSTALL.md, \"Backups somewhere else\") says where each of these comes from."
+      read -r -p "Bucket address (https://…): " url < /dev/tty
+      read -r -p "Region (such as us-ashburn-1): " region < /dev/tty
+      read -r -p "Access key: " id < /dev/tty
+      read -r -s -p "Secret key (not shown): " secret < /dev/tty; echo
+      read -r -s -p "Password of your earlier backups, or Enter for new ones: " word < /dev/tty; echo
+      case "$url$region$id$secret" in *[\'\\]*) die "None of those can have a quote or a backslash in it." ;; esac
+      (umask 077
+        if [ -n "$word" ]; then printf '%s\n' "$word" > "$pass"
+        elif [ ! -f "$pass" ]; then python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > "$pass"; fi
+        printf "%s='%s'\n" RESTIC_REPOSITORY "s3:${url%/}" RESTIC_PASSWORD_FILE "$pass" AWS_ACCESS_KEY_ID "$id" \
+          AWS_SECRET_ACCESS_KEY "$secret" AWS_DEFAULT_REGION "$region" > "$env")
+      (set -a; . "$env"; export HOME="$VAR/private"; restic cat config >/dev/null 2>&1 || restic init) \
+        || die "That bucket could not be used. A key made in the last two minutes may not work yet: try again."
+      # Backups that are already there are for restoring from, before new ones join them.
+      if [ -n "$word" ]; then
+        echo "Connected. To put them on this server: sudo stay backups restore"
+        echo "New backups start with: sudo stay backups start"
+        return 0
+      fi
+      echo; echo "WRITE THIS PASSWORD DOWN somewhere other than this server. Without it, no backup can be opened:"
+      echo; echo "  $(cat "$pass")"; echo
+      backups start ;;
+    start)
+      [ -f "$env" ] || die "First: sudo stay backups on"
+      echo "Making one now."
+      systemctl start stay-backup.service || die "It failed. See: journalctl -u stay-backup"
+      systemctl enable --quiet --now stay-backup.timer
+      echo "Done. One is made every 6 hours, and the app says when they stop." ;;
+    off)
+      systemctl disable --quiet --now stay-backup.timer
+      rm -f "$VAR/backup-status.json"
+      echo "No more are made. Those already in the bucket stay." ;;
+    restore)
+      [ -f "$env" ] || die "First: sudo stay backups on"
+      alone
+      tmp="$(mktemp -d "$VAR/restore.XXXXXX")"
+      trap 'rm -rf "'"$tmp"'"' EXIT
+      (set -a; . "$env"; export HOME="$VAR/private"; restic restore latest --tag qpa --target "$tmp") || die "No backup could be read."
+      mkdir "$tmp/all"
+      [ -d "$tmp$DATA" ] && cp -R "$tmp$DATA/." "$tmp/all/"
+      cp "$tmp$VAR/private/stage/tracker.db" "$tmp/all/"
+      restore_from "$tmp/all" ;;
+    *) die "sudo stay backups on | start | off | restore" ;;
+  esac
+}
+
+# ── the rest ──────────────────────────────────────────────────
+status() {
+  local v
+  installed
+  v="$(version)"
+  echo "Version    $v$([ -f "$VAR/refused" ] && newer "$(state refused)" "$v" && echo " ($(state refused) did not start here)")"
+  echo "Running    $(STAY_WAIT=1 answers "$v" && echo yes || echo 'NO. See: sudo stay logs')"
+  echo "Address    $(address || echo 'NONE. Tailscale is not connected. Run: sudo tailscale up')"
+  echo "Updates    $(systemctl is-enabled --quiet stay-update.timer 2>/dev/null && echo on || echo OFF). $(state last-check)"
+  if systemctl is-enabled --quiet stay-backup.timer 2>/dev/null; then
+    echo "Backups    $(python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); print("worked" if s["result"] == "ok" else "FAILED (" + s["note"] + ")", "at", s["at"])' "$VAR/backup-status.json" 2>/dev/null || echo 'none made yet')"
+  else
+    echo "Backups    only on this server. If it is lost, so are they. See: sudo stay backups on"
+  fi
+  echo "Disk       $(df -Ph "$VAR" | awk 'NR==2 {print $4 " free of " $2}')"
+  tailscale status --json 2>/dev/null | python3 -c '
+import datetime, json, sys
+end = json.load(sys.stdin)["Self"].get("KeyExpiry")
+if end:
+    days = (datetime.datetime.fromisoformat(end[:10]) - datetime.datetime.now()).days
+    print("Tailscale  signs this server out in %d days, and the app then has no address. Turn key expiry off for it at" % days)
+    print("           https://login.tailscale.com/admin/machines")' 2>/dev/null || true
+}
+
+updates() {
+  installed
+  case "${1:-}" in
+    on) systemctl enable --quiet --now stay-update.timer; echo "New versions install themselves at night." ;;
+    off) systemctl disable --quiet --now stay-update.timer; echo "It stays on $(version) until you run: sudo stay update" ;;
+    *) die "sudo stay updates on | off" ;;
+  esac
+}
+
+uninstall() {
+  installed
+  yes_to "This stops the app and removes it from this server. Your data stays." || exit 1
+  tailscale "$([ "$PRIVATE" = yes ] && echo serve || echo funnel)" "--https=$HTTPS_PORT" off || true
+  systemctl disable --quiet --now stay stay-judge.timer stay-update.timer stay-backup.timer || true
+  rm -f "$UNITS"/stay.service "$UNITS"/stay-{judge,update,backup}.{service,timer} "$BIN/stay" "$CONF"
+  systemctl daemon-reload
+  rm -rf "${OPT:?}"
+  echo "Your data is in $VAR. To delete that too: sudo rm -rf $VAR && sudo userdel $ACCOUNT"
+}
+
+usage() {
+  cat <<'U'
+sudo stay …
+  status            is it running, is it up to date, are there backups
+  link              the app's address, or the link for choosing your first password
+  password          forget the password, and print a link for choosing a new one
+  update            look for a new version now (--again: also one that did not start)
+  updates on|off    install new versions by themselves
+  back              the version before, and the data as it was then
+  backup [file]     everything in the app, in one file
+  restore <file>    put such a file back
+  backups on        encrypted backups to a bucket, every 6 hours (also: start, off, restore)
+  address           publish the address again
+  logs              what the app said last
+  uninstall         remove the app, and keep your data
+U
+}
+
+# All of it is read before any of it runs, so a download that was cut short does
+# nothing.
+main() {
+  local what="${1:-help}"
+  shift || true
+  case "$what" in help|-h|--help) usage; return ;; esac
+  [ "$(id -u)" = 0 ] || die "Run it with sudo."
+  case "$what" in
+    install) install_app ;;
+    status) status ;;
+    link) installed; setup_link ;;
+    password) installed; setup_link reset ;;
+    update) update "$@" ;;
+    updates) updates "$@" ;;
+    back) back ;;
+    backup) backup_file "$@" ;;
+    restore) restore_file "$@" ;;
+    backups) backups "$@" ;;
+    address) installed; publish ;;
+    logs) journalctl -u stay -u stay-judge -u stay-update -u stay-backup -n "${1:-60}" --no-pager ;;
+    uninstall) uninstall ;;
+    _units) write_units ;;
+    *) usage; return 2 ;;
+  esac
+}
+main "$@"
