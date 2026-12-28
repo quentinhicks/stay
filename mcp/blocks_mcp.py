@@ -4,8 +4,8 @@ from datetime import date as date_cls, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from gates_mcp import (DAYS, ToolError, call, main, need_date,
-                       need_reason, need_time)
+from gates_mcp import (DATE, DAYS, REASON, ToolError, call, main, need_date,
+                       need_reason, need_time, one_request)
 
 DAY_NAMES = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 DEFAULT_COLOR = '#98b9dd'
@@ -36,20 +36,12 @@ def need_day(a, key='day'):
     return need_days({key: [a.get(key)]}, key)[0]
 
 
-def filing(a):
-    if a.get('area_id') is not None and a.get('domain_id') is not None:
-        raise ToolError('file a block under an area OR a domain, not both')
-    return {'area_id': a.get('area_id'), 'domain_id': a.get('domain_id')}
+def area_names():
+    return {x['id']: x['name'] for x in call('GET', '/api/areas')}
 
 
-def names():
-    return ({x['id']: x['name'] for x in call('GET', '/api/areas')},
-            {x['id']: x['name'] for x in call('GET', '/api/domains')})
-
-
-def block_line(b, areas, domains):
+def block_line(b, areas):
     filed = (f"area: {areas.get(b['area_id'], b['area_id'])}" if b.get('area_id')
-             else f"domain: {domains.get(b['domain_id'], b['domain_id'])}" if b.get('domain_id')
              else 'unfiled')
     out = {'block_id': b['id'], 'label': b['label'], 'day': DAYS[b['day_of_week']],
            'start': b['start_time'], 'end': b['end_time'],
@@ -74,12 +66,11 @@ def one_block(block_id):
 
 
 def list_blocks(a):
-    areas, domains = names()
+    areas = area_names()
     rows = call('GET', '/api/blocks')
     return {
-        'week': [block_line(b, areas, domains) for b in rows],
+        'week': [block_line(b, areas) for b in rows],
         'areas': [{'area_id': k, 'name': v} for k, v in areas.items()],
-        'domains': [{'domain_id': k, 'name': v} for k, v in domains.items()],
         'locations': [{'location_id': x['id'], 'name': x['name']}
                       for x in call('GET', '/api/locations') if x.get('active')],
         'note': 'each block is ONE weekday; a block on five days is five rows',
@@ -114,7 +105,8 @@ def events_on(date, events):
             continue
         sm = s.hour * 60 + s.minute
         out.append({'title': e.get('summary') or '', 'start': sm,
-                    'end': sm + max(0, int((t - s).total_seconds() // 60))})
+                    'end': sm + max(0, int((t - s).total_seconds() // 60)),
+                    **({'is_a_place_in_the_plan': True} if e.get('plan_place') else {})})
     return out
 
 
@@ -171,7 +163,8 @@ def days_view(a):
             if s['start'] >= 0:
                 t = totals.setdefault(s['label'], [0, 0])
                 t[1 if s.get('day_block_id') or s.get('plan_date') else 0] += s['end'] - s['start']
-        busy = [(s['start'], s['end']) for s in live] + [(e['start'], e['end']) for e in evs]
+        busy = [(s['start'], s['end']) for s in live] + [(e['start'], e['end']) for e in evs
+                                                        if not e.get('is_a_place_in_the_plan')]
         days.append({'date': ymd, 'weekday': DAY_NAMES[d.weekday()],
                      'blocks': [seg_line(s) for s in segs],
                      'events': [dict(e, start=fmt(e['start']), end=fmt(e['end'])) for e in evs],
@@ -183,7 +176,7 @@ def days_view(a):
                                    'total': round((w + o) / 60, 2)}
                                for k, (w, o) in sorted(totals.items())},
             'note': f'free = covered by no block and no timed event, between {fmt(lo)} and '
-                    f'{fmt(hi)}; a cancelled block is not busy'}
+                    f'{fmt(hi)}; a cancelled block is not busy, nor an event that is a place in the plan'}
 
 
 def clashes(date, s, e, skip=None):
@@ -191,7 +184,8 @@ def clashes(date, s, e, skip=None):
     out = [f"{x['label']} {fmt(max(0, x['start']))}–{fmt(x['end'])}" for x in segs
            if not (skip and x.get('day_block_id') == skip) and x['start'] < e and s < x['end']]
     out += [f"event {x['title']} {fmt(x['start'])}–{fmt(x['end'])}"
-            for x in events_on(date, call('GET', '/api/gcal')) if x['start'] < e and s < x['end']]
+            for x in events_on(date, call('GET', '/api/gcal'))
+            if x['start'] < e and s < x['end'] and not x.get('is_a_place_in_the_plan')]
     return out
 
 
@@ -205,22 +199,23 @@ def refuse_clash(a, date, s, e, skip=None):
                         'if he agreed to that tradeoff, or pass allow_overlap=true.')
 
 
-def day_add_block(a):
-    date, reason = need_date(a), need_reason(a)
+def new_block(a):
     label = str(a.get('label') or '').strip()
     if not label:
         raise ToolError('a block needs a label')
+    same = [] if a.get('color') else [b for b in call('GET', '/api/blocks') if b['label'].lower() == label.lower()]
+    return {'label': label, 'color': a.get('color') or (same[0]['color'] if same else DEFAULT_COLOR),
+            'area_id': a.get('area_id'), 'location_id': a.get('location_id'), 'description': a.get('description') or ''}
+
+
+def day_add_block(a):
+    date, reason = need_date(a), need_reason(a)
+    looks = new_block(a)
     s, e = span(a)
     refuse_clash(a, date, s, e)
-    color = a.get('color')
-    if not color:
-        same = [b for b in call('GET', '/api/blocks') if b['label'].lower() == label.lower()]
-        color = same[0]['color'] if same else DEFAULT_COLOR
-    body = dict(filing(a), date=date, start_min=s, end_min=e, label=label, color=color,
-                location_id=a.get('location_id'), description=a.get('description') or '')
-    made = call('POST', '/api/day-blocks', body, reason)
+    made = call('POST', '/api/day-blocks', dict(looks, date=date, start_min=s, end_min=e), reason)
     return {'ok': True, 'day_block_id': made['id'],
-            'added': f'{label} on {date} {fmt(s)}–{fmt(e)}',
+            'added': f'{looks["label"]} on {date} {fmt(s)}–{fmt(e)}',
             'note': 'this date only; the weekly schedule is unchanged'}
 
 
@@ -247,14 +242,12 @@ def day_update_block(a):
         s, e = span({'start': a.get('start') or fmt(b['start_min'] % 1440),
                      'end': a.get('end') or fmt(b['end_min'] % 1440)})
         body['start_min'], body['end_min'] = s, e
-    for k in ('label', 'color', 'location_id', 'description'):
+    for k in ('label', 'color', 'area_id', 'location_id', 'description'):
         if k in a:
             body[k] = a[k]
-    if 'area_id' in a or 'domain_id' in a:
-        body.update(filing(a))
     if not body:
         raise ToolError('nothing to change — give date, start, end, label, color, area_id, '
-                        'domain_id, location_id or description')
+                        'location_id or description')
     if 'date' in body or 'start_min' in body:
         refuse_clash(a, date, s, e, skip=b['id'])
     out = call('PATCH', f"/api/day-blocks/{b['id']}", body, reason)
@@ -271,25 +264,14 @@ def day_remove_block(a):
 
 
 def add_block(a):
-    reason = need_reason(a)
-    label = str(a.get('label') or '').strip()
-    if not label:
-        raise ToolError('a block needs a label')
-    days = need_days(a)
-    start, _ = need_time(a, 'start')
-    end, _ = need_time(a, 'end')
-    color = a.get('color')
-    if not color:
-        same = [b for b in call('GET', '/api/blocks') if b['label'].lower() == label.lower()]
-        color = same[0]['color'] if same else DEFAULT_COLOR
-    body = dict(filing(a), label=label, color=color, days=days, start_time=start, end_time=end,
-                location_id=a.get('location_id'), description=a.get('description') or '')
-    made = call('POST', '/api/blocks', body, reason)
+    reason, looks, days = need_reason(a), new_block(a), need_days(a)
+    start, end = need_time(a, 'start')[0], need_time(a, 'end')[0]
+    made = call('POST', '/api/blocks', dict(looks, days=days, start_time=start, end_time=end), reason)
     return {'ok': True, 'block_ids': [b['id'] for b in made],
-            'added': f"{label} {' '.join(DAYS[d] for d in days)} {start}–{end}"}
+            'added': f"{looks['label']} {' '.join(DAYS[d] for d in days)} {start}–{end}"}
 
 
-EDITABLE = ('label', 'color', 'day', 'start', 'end', 'area_id', 'domain_id', 'location_id',
+EDITABLE = ('label', 'color', 'day', 'start', 'end', 'area_id', 'location_id',
             'description')
 
 
@@ -310,10 +292,7 @@ def update_block(a):
         ch['start_time'] = need_time(a, 'start')[0]
     if 'end' in a:
         ch['end_time'] = need_time(a, 'end')[0]
-    if 'area_id' in a or 'domain_id' in a:
-        ch.update(filing(a))
-    if 'location_id' in a:
-        ch['location_id'] = a['location_id']
+    ch.update({k: a[k] for k in ('area_id', 'location_id') if k in a})
     if 'description' in a:
         ch['description'] = a['description'] or ''
     if a.get('effective_from'):
@@ -323,10 +302,7 @@ def update_block(a):
                 'note': 'scheduled; cancel_scheduled_change calls it off'}
     body = {'label': b['label'], 'color': b['color'], 'day_of_week': b['day_of_week'],
             'start_time': b['start_time'], 'end_time': b['end_time'],
-            'area_id': b['area_id'], 'domain_id': b['domain_id'],
-            'location_id': b['location_id']}
-    if 'area_id' in ch or 'domain_id' in ch:
-        body['area_id'], body['domain_id'] = ch.pop('area_id'), ch.pop('domain_id')
+            'area_id': b['area_id'], 'location_id': b['location_id']}
     body.update(ch)
     out = call('PATCH', f"/api/blocks/{b['id']}", body, reason)
     return {'ok': True, 'block': f"{out['label']} {DAYS[out['day_of_week']]} "
@@ -367,22 +343,13 @@ def cancel_scheduled_change(a):
     return {'ok': True, 'block_id': b['id'], 'called_off': field}
 
 
-def day_set_block_hours(a):
-    date, reason = need_date(a), need_reason(a)
-    start, _ = need_time(a, 'start')
-    end, _ = need_time(a, 'end')
-    call('POST', '/api/overrides', {'block_id': int(a['block_id']), 'date': date,
-                                    'cancelled': False, 'start_time': start, 'end_time': end},
-         reason)
-    return {'ok': True, 'date': date, 'hours': f'{start}–{end}',
-            'note': 'this day only; the weekly block is unchanged'}
-
-
-def day_cancel_block(a):
-    date, reason = need_date(a), need_reason(a)
-    call('POST', '/api/overrides', {'block_id': int(a['block_id']), 'date': date,
-                                    'cancelled': True}, reason)
-    return {'ok': True, 'date': date, 'note': 'cancelled for this day only'}
+day_set_block_hours = one_request(
+    'POST', lambda a: '/api/overrides', 'this day only; the weekly block is unchanged',
+    lambda a: {'block_id': int(a['block_id']), 'cancelled': False,
+               'start_time': need_time(a, 'start')[0], 'end_time': need_time(a, 'end')[0]})
+day_cancel_block = one_request(
+    'POST', lambda a: '/api/overrides', 'cancelled for this day only',
+    lambda a: {'block_id': int(a['block_id']), 'cancelled': True})
 
 
 def day_restore_block(a):
@@ -396,26 +363,27 @@ def day_restore_block(a):
     return {'ok': True, 'date': date, 'note': 'the day follows the weekly block again'}
 
 
-DATE = {'type': 'string', 'description': 'YYYY-MM-DD, the one date it is about'}
 BLOCK = {'type': 'integer', 'description': 'a WEEKLY block_id, from week_list or days_view'}
 DAYBLOCK = {'type': 'integer', 'description': 'a day_block_id, from days_view or day_add_block'}
-REASON = {'type': 'string', 'description': 'why — shown to him beside the change'}
 TIME = {'type': 'string', 'description': 'HH:MM, 24-hour; an end at or before the start runs past midnight'}
 DAYSLIST = {'type': 'array', 'items': {'type': 'string'}, 'description': 'e.g. ["mo","we","fr"]'}
 EFFECTIVE = {'type': 'string', 'description': 'optional YYYY-MM-DD: the WEEKLY change starts '
                                               'that day instead of now (and holds every week after)'}
-AREA = {'type': 'integer', 'description': 'file under this area (not with domain_id); null unfiles'}
-DOMAIN = {'type': 'integer', 'description': 'file under this domain (not with area_id); null unfiles'}
+AREA = {'type': 'integer', 'description': 'file under this area; null unfiles'}
 LOCATION = {'type': 'integer', 'description': 'optional location_id from week_list'}
 OVERLAP = {'type': 'boolean', 'description': 'default false: refuse a clash with a block or event. '
                                              'True only when he accepted the double-booking.'}
+
+BLOCK_DAY = {'block_id': BLOCK, 'date': DATE, 'reason': REASON}
+LOOKS = {'color': {'type': 'string', 'description': 'optional #rrggbb'}, 'area_id': AREA, 'location_id': LOCATION,
+         'description': {'type': 'string'}, 'reason': REASON}
 
 WEEK = 'GLOBAL (every week): '
 DAY = 'LOCAL (this date only; the week is untouched): '
 
 TOOLS = {
     'week_list': (list_blocks, 'The weekly block schedule: one row per block per weekday, what '
-                  'each is filed under and changes already scheduled, plus the areas, domains '
+                  'each is filed under and changes already scheduled, plus the areas '
                   'and locations a block can be given.', {}, []),
     'days_view': (days_view, "A run of dates (up to a month) as the app resolves them: every "
                   "block in force (kind 'weekly' or 'day'), cancelled ones marked, the "
@@ -433,18 +401,12 @@ TOOLS = {
                       'or event that day unless allow_overlap. Colour defaults to the weekly '
                       'block with the same label.',
                       {'date': DATE, 'label': {'type': 'string'}, 'start': TIME, 'end': TIME,
-                       'color': {'type': 'string', 'description': 'optional #rrggbb'},
-                       'area_id': AREA, 'domain_id': DOMAIN, 'location_id': LOCATION,
-                       'description': {'type': 'string'}, 'allow_overlap': OVERLAP,
-                       'reason': REASON},
+                       'allow_overlap': OVERLAP, **LOOKS},
                       ['date', 'label', 'start', 'end', 'reason']),
     'day_update_block': (day_update_block, DAY + 'move or edit a day block (one day_add_block '
                          'made): its date, hours, label, colour, filing or description.',
                          {'day_block_id': DAYBLOCK, 'date': DATE, 'start': TIME, 'end': TIME,
-                          'label': {'type': 'string'}, 'color': {'type': 'string'},
-                          'area_id': AREA, 'domain_id': DOMAIN, 'location_id': LOCATION,
-                          'description': {'type': 'string'}, 'allow_overlap': OVERLAP,
-                          'reason': REASON},
+                          'label': {'type': 'string'}, 'allow_overlap': OVERLAP, **LOOKS},
                          ['day_block_id', 'reason']),
     'day_remove_block': (day_remove_block, DAY + 'remove a day block.',
                          {'day_block_id': DAYBLOCK, 'reason': REASON},
@@ -454,32 +416,23 @@ TOOLS = {
                             {'block_id': BLOCK, 'date': DATE, 'start': TIME, 'end': TIME,
                              'reason': REASON},
                             ['block_id', 'date', 'start', 'end', 'reason']),
-    'day_cancel_block': (day_cancel_block, DAY + 'cancel a WEEKLY block on this date.',
-                         {'block_id': BLOCK, 'date': DATE, 'reason': REASON},
-                         ['block_id', 'date', 'reason']),
+    'day_cancel_block': (day_cancel_block, DAY + 'cancel a WEEKLY block on this date.', BLOCK_DAY, list(BLOCK_DAY)),
     'day_restore_block': (day_restore_block, DAY + "undo this date's cancellation or changed "
-                          "hours: the weekly block runs as usual that day again.",
-                          {'block_id': BLOCK, 'date': DATE, 'reason': REASON},
-                          ['block_id', 'date', 'reason']),
+                          "hours: the weekly block runs as usual that day again.", BLOCK_DAY, list(BLOCK_DAY)),
 
     'week_add_block': (add_block, WEEK + 'add a recurring block on one or more weekdays (one row '
                        'per day). NEVER for a one-off — that is day_add_block. Refused if it '
                        'overlaps an active weekly block.',
                        {'label': {'type': 'string'}, 'days': DAYSLIST, 'start': TIME, 'end': TIME,
-                        'color': {'type': 'string', 'description': 'optional #rrggbb'},
-                        'area_id': AREA, 'domain_id': DOMAIN, 'location_id': LOCATION,
-                        'description': {'type': 'string'}, 'reason': REASON},
+                        **LOOKS},
                        ['label', 'days', 'start', 'end', 'reason']),
     'week_update_block': (update_block, WEEK + 'change one weekly block row: any of label, '
-                          'color, day, start, end, area_id / domain_id, location_id, '
+                          'color, day, start, end, area_id, location_id, '
                           'description. Only what you give changes. For one date, use the day_ '
                           'tools.',
                           {'block_id': BLOCK, 'label': {'type': 'string'},
-                           'color': {'type': 'string'},
                            'day': {'type': 'string', 'description': 'mo tu we th fr sa su'},
-                           'start': TIME, 'end': TIME, 'area_id': AREA, 'domain_id': DOMAIN,
-                           'location_id': LOCATION, 'description': {'type': 'string'},
-                           'effective_from': EFFECTIVE, 'reason': REASON},
+                           'start': TIME, 'end': TIME, 'effective_from': EFFECTIVE, **LOOKS},
                           ['block_id', 'reason']),
     'week_set_active': (set_block_active, WEEK + 'pause (active=false) or resume a weekly block. '
                         'To skip ONE date use day_cancel_block.',

@@ -29,7 +29,7 @@ function initBlockEditor() {
 }
 
 async function openBlockEditor(section) {
-  closeSeSheet();
+  closeSettingsSheets();
   settingsView.section = null;
   document.getElementById("modal-overlay").classList.remove("hidden");
   renderSettingsIndex();
@@ -38,31 +38,24 @@ async function openBlockEditor(section) {
   await reloadSettingsState();
   renderBeAreas();
   renderBeBlocks();
-  await renderQrManager();
+  await readGates();
   await refreshRecurringList();
-  renderBeOccasions(await apiGet("/api/occasions", []));
-  if (METRICS_SHOWN) {
-    await loadMetrics();
-    renderMetricsSettings();
-    await refreshTracking();
-  }
+  await refreshBeOccasions();
   renderBeCalendars();
-  await renderSchedules();
   renderSettingsIndex();
 }
 
 async function closeBlockEditor() {
-  closeSeSheet();
+  closeSettingsSheets();
   document.getElementById("modal-overlay").classList.add("hidden");
   state.gcalEvents = await apiGet("/api/gcal", state.gcalEvents);
   await refreshDayAfterSettings();
 }
 
 async function reloadSettingsState() {
-  const [areas, domains, blocks, locations, calendars] = await Promise.all([ apiGet("/api/areas", state.areas), apiGet("/api/domains", state.domains), apiGet("/api/blocks", state.blocks), apiGet("/api/locations", state.locations), apiGet("/api/calendars", state.calendars) ]);
+  const [areas, blocks, locations, calendars] = await Promise.all([ apiGet("/api/areas", state.areas), apiGet("/api/blocks", state.blocks), apiGet("/api/locations", state.locations), apiGet("/api/calendars", state.calendars) ]);
   Object.assign(state, {
     areas: areas,
-    domains: domains,
     blocks: blocks,
     locations: locations,
     calendars: calendars
@@ -71,7 +64,6 @@ async function reloadSettingsState() {
 
 async function refreshDayAfterSettings() {
   await refreshTodaySegments();
-  state.activeDomainId = filingDomainId(state.activeBlock);
   await fetchOverridesForDate(state.currentDate);
   await refreshActiveItems();
   renderTimeline();
@@ -102,10 +94,9 @@ async function patchCalendar(id, body) {
   await apiSend(`/api/calendars/${id}`, "PATCH", body);
 }
 
-function renderBeOccasions(occs) {
+function renderBeOccasions() {
   const list = document.getElementById("be-occasions-list");
   if (!list) return;
-  state.occasions = Array.isArray(occs) ? occs : [];
   beCounts.occasions = state.occasions.filter(o => o.active).length;
   list.innerHTML = `\n    ${state.occasions.map(o => beRow({
     id: o.id,
@@ -114,16 +105,12 @@ function renderBeOccasions(occs) {
     meta: `“${o.match_text}” · ${plural((o.items || []).length, "action")}`,
     badge: o.active ? "" : "paused"
   })).join("")}\n    ${state.occasions.length ? "" : '<div class="empty">No occasions yet. ' + "Add one here, or tap an event on the day.</div>"}\n    ${beAddRow("Add occasion")}`;
-  list.querySelectorAll("[data-row]").forEach(btn => btn.addEventListener("click", () => {
-    const o = state.occasions.find(x => String(x.id) === btn.dataset.row);
-    if (o) openOccasionFor(o);
-  }));
-  const add = list.querySelector("[data-add]");
-  if (add) add.addEventListener("click", () => openOccasionNew());
+  wireBeList(list, "occasion", state.occasions);
 }
 
 async function refreshBeOccasions() {
-  renderBeOccasions(await apiGet("/api/occasions", state.occasions || []));
+  state.occasions = await apiGet("/api/occasions", state.occasions || []);
+  renderBeOccasions();
   if (settingsView.section == null) renderSettingsIndex();
 }
 
@@ -148,12 +135,10 @@ function renderBeAreas() {
   if (!list) return;
   const projects = state.areas || [];
   beCounts.areas = projects.filter(p => p.active).length;
-  const domainName = id => (state.domains.find(d => d.id === id) || {}).name || "no domain";
   list.innerHTML = projects.map(p => beRow({
     id: p.id,
     name: p.name,
     dim: !p.active,
-    meta: `${p.type} · ${domainName(p.domain_id)}`,
     badge: p.active ? "" : "paused"
   })).join("") + beAddRow("Add area");
   wireBeList(list, "area", projects);
@@ -162,7 +147,7 @@ function renderBeAreas() {
 function groupBlocks(blocks) {
   const groups = new Map;
   for (const b of blocks) {
-    const key = `${b.label}|${b.color}|${b.start_time}|${b.end_time}|${filingKey(b)}|${b.location_id ?? ""}|${b.description || ""}|${b.priority || ""}`;
+    const key = `${b.label}|${b.color}|${b.start_time}|${b.end_time}|${b.area_id ?? ""}|${b.location_id ?? ""}|${b.description || ""}|${b.priority || ""}`;
     if (!groups.has(key)) {
       groups.set(key, {
         ...b,
@@ -317,7 +302,7 @@ function renderBeRecurring(tasks, areas) {
     name: t.name,
     dim: !t.active,
     meta: recurringScheduleLabel(t),
-    sub: [ filingLabel(t) || null, projectName(t.project_id), t.spawn === "project" && t.deadline_md ? `due ${recDueLabel(t.deadline_md)}` : null ].filter(Boolean).join(" · "),
+    sub: [ areaName(t.area_id) || null, projectName(t.project_id), t.spawn === "project" && t.deadline_md ? `due ${recDueLabel(t.deadline_md)}` : null ].filter(Boolean).join(" · "),
     badge: !t.active ? "paused" : t.spawn === "project" ? "project" : ""
   })).join("") + beAddRow("Add recurring task") + `<button class="be-add-row" data-add-project="1">+ Add recurring project</button>`;
   list.querySelectorAll("[data-row]").forEach(btn => {
@@ -335,15 +320,7 @@ function renderBeRecurring(tasks, areas) {
 
 async function checkActiveBlock() {
   await refreshTodaySegments();
-  const newBlock = detectCurrentStandardBlock();
-  const newProjectId = newBlock ? newBlock.area_id || null : null;
-  const newDomainId = filingDomainId(newBlock);
-  if (newProjectId === state.activeAreaId && newDomainId === state.activeDomainId) return;
-  state.activeBlock = newBlock;
-  state.activeAreaId = newProjectId;
-  const domainChanged = newDomainId !== state.activeDomainId;
-  state.activeDomainId = newDomainId;
-  if (domainChanged) await refreshEngage();
-  const inboxSection = document.getElementById("inbox-section");
-  if (inboxSection && !inboxSection.contains(document.activeElement)) renderInbox();
+  const area = blockAreaNow();
+  if (area === state.activeAreaId) return;
+  state.activeAreaId = area;
 }

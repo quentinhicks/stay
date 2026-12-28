@@ -1,32 +1,24 @@
 from datetime import datetime, timedelta
 
-from .base import get_conn, _UNSET
+from .base import db, read, write, changed, Refused, _UNSET
 
 
 def get_now_steps():
-    conn = get_conn()
-    rows = conn.execute('SELECT id, text, more FROM now_step WHERE closed_at IS NULL ORDER BY id').fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    return read('SELECT id, text, more FROM now_step WHERE closed_at IS NULL ORDER BY id')
 
 
 def add_now_step(text, more=''):
-    conn = get_conn()
-    conn.execute("UPDATE now_step SET closed_at = datetime('now','localtime') "
-                 'WHERE closed_at IS NULL AND text = ? COLLATE NOCASE', (text,))
-    conn.execute('INSERT INTO now_step (text, more) VALUES (?, ?)', (text, more))
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        conn.execute("UPDATE now_step SET closed_at = datetime('now','localtime') "
+                     'WHERE closed_at IS NULL AND text = ? COLLATE NOCASE', (text,))
+        conn.execute('INSERT INTO now_step (text, more) VALUES (?, ?)', (text, more))
     return get_now_steps()
 
 
 def set_now_step(id, is_open):
-    conn = get_conn()
-    n = conn.execute("UPDATE now_step SET closed_at = CASE WHEN ? THEN NULL ELSE datetime('now','localtime') END "
-                     'WHERE id = ?', (1 if is_open else 0, id)).rowcount
-    conn.commit()
-    conn.close()
-    return get_now_steps() if n else None
+    hit = changed("UPDATE now_step SET closed_at = CASE WHEN ? THEN NULL ELSE datetime('now','localtime') END "
+                  'WHERE id = ?', (1 if is_open else 0, id))
+    return get_now_steps() if hit else None
 
 
 CHECK_IN_DAYS = 14
@@ -40,16 +32,14 @@ def _check_in(r):
 
 
 def get_check_ins():
-    conn = get_conn()
-    rows = conn.execute('SELECT * FROM check_in WHERE closed_at IS NULL ORDER BY at, id').fetchall()
-    conn.close()
+    with db() as conn:
+        rows = conn.execute('SELECT * FROM check_in WHERE closed_at IS NULL ORDER BY at, id').fetchall()
     return [_check_in(r) for r in rows]
 
 
 def get_check_in(id):
-    conn = get_conn()
-    r = conn.execute('SELECT * FROM check_in WHERE id = ?', (id,)).fetchone()
-    conn.close()
+    with db() as conn:
+        r = conn.execute('SELECT * FROM check_in WHERE id = ?', (id,)).fetchone()
     return _check_in(r) if r else None
 
 
@@ -57,21 +47,21 @@ def _check_in_at(at):
     try:
         t = datetime.strptime(at, '%Y-%m-%dT%H:%M')
     except (TypeError, ValueError):
-        raise ValueError('at is a local time like 2026-12-27T15:00')
+        raise Refused('at is a local time like 2026-12-27T15:00')
     now = datetime.now().replace(second=0, microsecond=0)
     if t < now:
-        raise ValueError('That time has passed')
+        raise Refused('That time has passed')
     if t > now + timedelta(days=CHECK_IN_DAYS):
-        raise ValueError(f'A check-in is at most {CHECK_IN_DAYS} days ahead')
+        raise Refused(f'A check-in is at most {CHECK_IN_DAYS} days ahead')
     return t.strftime('%Y-%m-%dT%H:%M')
 
 
 def _check_in_text(text):
     if not isinstance(text, str) or not text.strip():
-        raise ValueError('text is what to ask then')
+        raise Refused('text is what to ask then')
     text = ' '.join(text.split())
     if len(text) > CHECK_IN_MAX:
-        raise ValueError(f'text is at most {CHECK_IN_MAX} characters')
+        raise Refused(f'text is at most {CHECK_IN_MAX} characters')
     return text
 
 
@@ -82,11 +72,9 @@ def add_check_in(at, text):
     if same:
         return same
     if len(rows) >= CHECK_INS_OPEN:
-        raise ValueError(f'{CHECK_INS_OPEN} check-ins are open already')
-    conn = get_conn()
-    id = conn.execute('INSERT INTO check_in (at, text) VALUES (?, ?)', (at, text)).lastrowid
-    conn.commit()
-    conn.close()
+        raise Refused(f'{CHECK_INS_OPEN} check-ins are open already')
+    with db() as conn:
+        id = conn.execute('INSERT INTO check_in (at, text) VALUES (?, ?)', (at, text)).lastrowid
     return get_check_in(id)
 
 
@@ -105,20 +93,12 @@ def set_check_in(id, at=_UNSET, text=_UNSET, is_open=_UNSET):
         sets.append("closed_at = CASE WHEN ? THEN NULL ELSE datetime('now','localtime') END")
         args.append(1 if is_open else 0)
     if sets:
-        conn = get_conn()
-        conn.execute(f"UPDATE check_in SET {', '.join(sets)} WHERE id = ?", (*args, id))
-        conn.commit()
-        conn.close()
+        write(f"UPDATE check_in SET {', '.join(sets)} WHERE id = ?", (*args, id))
     return get_check_in(id)
 
 
 def check_in_told(id):
-    conn = get_conn()
-    n = conn.execute("UPDATE check_in SET told_at = COALESCE(told_at, datetime('now','localtime')) WHERE id = ?",
-                     (id,)).rowcount
-    conn.commit()
-    conn.close()
-    return bool(n)
+    return changed("UPDATE check_in SET told_at = COALESCE(told_at, datetime('now','localtime')) WHERE id = ?", (id,))
 
 
 def check_ins_for_phone(seconds):

@@ -29,7 +29,7 @@ function openSeSheet(kind, item, returnTo, seed) {
   renderSeSheet();
   if (spec.onOpen) spec.onOpen(item);
   const first = document.querySelector("#se-sheet .se-input");
-  if (first && !seSheet.item) first.focus();
+  if (first && (!item || kind === "ask")) first.focus();
 }
 
 function closeSeSheet() {
@@ -89,6 +89,8 @@ function seFieldHtml(f, v) {
       };
       return `<div class="se-wk-row" data-dow="${i}">\n        <span class="se-wk-day">${weekdayName(i)}</span>\n        <input type="time" class="se-input se-wk-start" value="${escHtml(w.start || "")}">\n        <span class="se-wk-sep">–</span>\n        <input type="time" class="se-input se-wk-end" value="${escHtml(w.end || "")}">\n        <button type="button" class="chip chip-sm se-wk-off${w.offset ? " on" : ""}">+1d</button>\n      </div>`;
     }).join("")}</div>`;
+  } else if (f.kind === "picks") {
+    control = `<div class="cl-chips" data-f="${f.key}">${f.options.map((o, i) => `<button type="button" class="chip chip-sm" data-pick="${i}">${escHtml(o.name)}</button>`).join("")}</div>`;
   } else if (f.kind === "textarea") {
     control = `<textarea class="se-input se-textarea" data-f="${f.key}" rows="3"` + `${f.placeholder ? ` placeholder="${escHtml(f.placeholder)}"` : ""}>${escHtml(String(val == null ? "" : val))}</textarea>`;
   } else {
@@ -206,12 +208,12 @@ function wireSeSheet(fields) {
         }
       });
       wrap.querySelector(".se-geo-here").addEventListener("click", () => {
-        if (state.geo && state.geo.ok) {
-          pick("Here", state.geo.lat, state.geo.lng, "this device’s current position");
+        const none = () => say('<div class="se-hint">no fix — allow location for this site, or search an address</div>');
+        if (!navigator.geolocation) {
+          none();
           return;
         }
-        say('<div class="se-hint">no fix yet — enable location for this site, or search an address</div>');
-        initGeo();
+        navigator.geolocation.getCurrentPosition(({coords: coords}) => pick("Here", coords.latitude, coords.longitude, "this device’s current position"), none);
       });
     } else if (f.kind === "select") {
       wrap.addEventListener("change", () => {
@@ -225,6 +227,13 @@ function wireSeSheet(fields) {
         if (!btn) return;
         v[f.key] = btn.dataset.color;
         wrap.querySelectorAll(".se-swatch").forEach(b => b.classList.toggle("se-on", b === btn));
+      });
+    } else if (f.kind === "picks") {
+      wrap.addEventListener("click", e => {
+        const btn = e.target.closest("[data-pick]");
+        if (!btn) return;
+        Object.assign(v, f.options[btn.dataset.pick].set);
+        renderSeSheet();
       });
     } else if (f.kind === "days") {
       wrap.addEventListener("click", e => {
@@ -264,34 +273,32 @@ function wireSeSheet(fields) {
         v[f.key] = wrap.value;
         if (f.onInput) f.onInput(v);
       });
+      if (f.kind === "text") wrap.addEventListener("keydown", e => {
+        if (e.key === "Enter" && !e.isComposing) {
+          e.preventDefault();
+          submitSeSheet();
+        }
+      });
     }
   });
 }
 
 async function submitSeSheet() {
-  const spec = SETTINGS_SHEETS[seSheet.kind];
   const btn = document.querySelector("#se-sheet .se-save");
+  if (btn.disabled) return;
   btn.disabled = true;
-  const error = await spec.submit(seSheet.values, seSheet.item);
-  if (error) {
-    seSheetRefuse(error);
-    return;
-  }
-  await refreshAfterSettingsWrite();
-  const back = seSheet.returnTo;
-  if (back) {
-    await back();
-    return;
-  }
-  if (spec.navigates) return;
-  closeSeSheet();
-  renderSettingsIndex();
+  const error = await SETTINGS_SHEETS[seSheet.kind].submit(seSheet.values, seSheet.item);
+  if (error) seSheetRefuse(error); else await seSheetDone();
 }
 
 async function removeSeItem() {
+  await SETTINGS_SHEETS[seSheet.kind].remove(seSheet.item);
+  await seSheetDone();
+}
+
+async function seSheetDone() {
   const spec = SETTINGS_SHEETS[seSheet.kind];
-  await spec.remove(seSheet.item);
-  await refreshAfterSettingsWrite();
+  if (!spec.own) await refreshAfterSettingsWrite();
   const back = seSheet.returnTo;
   if (back) {
     await back();
@@ -313,18 +320,13 @@ function seLocationOptions(firstName, current) {
 }
 
 function seFilingOptions(current) {
-  const dom = (state.domains || []).filter(d => `d:${d.id}` === String(current)).map(d => ({
-    value: `d:${d.id}`,
-    name: `${d.name} (old domain)`
-  }));
-  const areas = (state.areas || []).filter(a => a.active || `a:${a.id}` === String(current)).map(a => ({
-    value: `a:${a.id}`,
-    name: a.name + (a.active ? "" : " (paused)")
-  }));
   return [ {
     value: "",
     name: "— nothing —"
-  } ].concat(dom, areas);
+  } ].concat((state.areas || []).filter(a => a.active || String(a.id) === String(current)).map(a => ({
+    value: a.id,
+    name: a.name + (a.active ? "" : " (paused)")
+  })));
 }
 
 function seStateRow(hint) {
@@ -368,7 +370,6 @@ const BLOCK_FIELDS = {
   start_time: "From",
   end_time: "To",
   area_id: "Area",
-  domain_id: "Domain",
   location_id: "Location",
   active: "State",
   description: "Description",
@@ -394,10 +395,7 @@ function blockChangeValue(c) {
   if (c.field === "day_of_week") return weekdayName(c.new_value) || c.new_value;
   if (c.field === "active") return c.new_value ? "Active" : "Paused";
   if (c.field === "priority") return c.new_value ? `P${c.new_value}` : "none";
-  if (c.field === "area_id") {
-    return ((state.areas || []).find(a => String(a.id) === String(c.new_value)) || {}).name || "—";
-  }
-  if (c.field === "domain_id") return c.new_value ? domainName(c.new_value) : "—";
+  if (c.field === "area_id") return areaName(c.new_value) || "—";
   if (c.field === "location_id") {
     return ((state.locations || []).find(l => String(l.id) === String(c.new_value)) || {}).name || "—";
   }
@@ -430,7 +428,7 @@ async function scheduleBlockGroup(g, v) {
   if (v.color !== g.color) fields.color = v.color;
   if (v.start !== g.start_time) fields.start_time = v.start;
   if (v.end !== g.end_time) fields.end_time = v.end;
-  if (String(v.area || "") !== filingKey(g)) Object.assign(fields, filingBody(v.area));
+  if (String(v.area || "") !== String(g.area_id || "")) fields.area_id = parseInt(v.area) || null;
   if (String(v.location || "") !== String(g.location_id || "")) fields.location_id = v.location || null;
   if (v.description.trim() !== (g.description || "")) fields.description = v.description.trim();
   if (String(v.priority || "") !== String(g.priority || "")) {

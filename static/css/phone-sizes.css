@@ -11,8 +11,7 @@
 #cal-overlay.cal-big :is(.wk-trow, .wk-tmore-row) { height: 19px; }
 #cal-overlay.cal-big :is(.wk-trow, .wk-tmore) { font-size: 13.5px; }
 #cal-overlay.cal-big .wk-task { font-size: 13.5px; line-height: 17.9px; }
-#cal-overlay.cal-big .wk-ev-name { font-size: 15px; }
-#cal-overlay.cal-big .wk-ev-time, #cal-overlay.cal-big .wk-hour { font-size: 12.5px; }
+#cal-overlay.cal-big .wk-hour { font-size: 12.5px; }
 #cal-overlay.cal-big .wk-frame-tab { font-size: 11px; }
 #cal-overlay.cal-big :is(.wk-ghost-block, .wk-ghost-ev) { font-size: 12px; }
 #cal-overlay.cal-big .cg-ghost { font-size: 13px; }
@@ -27,7 +26,7 @@
 @media (max-width: 899px) {
   #app-toast { bottom: calc(var(--gbar-h) + 10px + 100% - var(--vvh, 100%) - var(--vvt, 0px)); }
   
-  body:has(#obj-menu.om-sheet, .sheet:not(.hidden)) #app-toast, body.gates-sheet #app-toast {
+  body:has(#obj-menu.om-sheet, .sheet:not(.hidden)) #app-toast {
     bottom: auto;
     top: calc(var(--tnav-h) + var(--vvt, 0px) + 8px);
   }

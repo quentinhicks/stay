@@ -4,47 +4,6 @@ function renderTimeline() {
   if (calWeek.on) renderCalWeek();
 }
 
-const TL_LINE_PX = 17;
-
-function settleTimelineLabels() {
-  const body = document.getElementById("tl-body");
-  if (!body || !body.offsetHeight) return;
-  const labels = [ ...body.querySelectorAll(".tl-text") ];
-  labels.forEach(el => {
-    el.style.transform = "";
-    el.classList.remove("tl-text-pushed");
-  });
-  const items = labels.map(el => ({
-    el: el,
-    r: el.getBoundingClientRect(),
-    rank: parseInt(el.dataset.tlRank) || 0
-  })).filter(x => x.r.width > 0 && x.r.height > 0).sort((a, b) => (Math.abs(a.r.top - b.r.top) > 1 ? a.r.top - b.r.top : 0) || a.rank - b.rank || a.r.left - b.r.left);
-  const placed = [];
-  for (const it of items) {
-    let top = it.r.top;
-    for (let moved = true; moved; ) {
-      moved = false;
-      for (const q of placed) {
-        if (it.r.left < q.right && q.left < it.r.right && top < q.bottom + 1 && q.top < top + it.r.height) {
-          top = q.bottom + 1;
-          moved = true;
-        }
-      }
-    }
-    const dy = Math.round(top - it.r.top);
-    if (dy > 0) {
-      it.el.style.transform = `translateY(${dy}px)`;
-      it.el.classList.add("tl-text-pushed");
-    }
-    placed.push({
-      left: it.r.left,
-      right: it.r.right,
-      top: top,
-      bottom: top + it.r.height
-    });
-  }
-}
-
 function eventKey(e) {
   return `${e.uid}|${e.orig_start || e.start}`;
 }
@@ -84,73 +43,6 @@ function hideTimelineItem(type, key, label) {
     }).catch(() => {});
     renderTimeline();
     renderEngage();
-  });
-}
-
-function computeViewWindow() {
-  const marks = state.viewGates && state.viewGates.date === viewDay() ? state.viewGates.marks : {};
-  if (!marks.wake || !marks.sleep) return {
-    start: 0,
-    end: DAY_MIN
-  };
-  const start = marks.wake.minute;
-  let end = marks.sleep.minute;
-  if (end <= start) end += DAY_MIN;
-  return gateSelBounds({
-    start: start,
-    end: end
-  });
-}
-
-function gateSelBounds(win) {
-  const mins = gateSelLines().map(l => l.min);
-  if (!mins.length) return win;
-  const pad = 10;
-  return {
-    start: Math.min(win.start, Math.min(...mins) - pad),
-    end: Math.max(win.end, Math.max(...mins) + pad)
-  };
-}
-
-function gateSelLines() {
-  const sel = state.gateSel;
-  if (!sel || sel.date !== viewDay() || !sel.day) return [];
-  const w = sel.day.window || {};
-  const lines = [];
-  if (w.start_min != null) {
-    lines.push({
-      kind: "scan-open",
-      min: w.start_min,
-      label: "scan opens"
-    });
-  }
-  if (w.end_min != null) {
-    lines.push({
-      kind: "scan-close",
-      min: w.end_min,
-      label: "scan closes"
-    });
-  }
-  return lines;
-}
-
-function minutesToViewPercent(mins) {
-  return (mins - state.view.start) / (state.view.end - state.view.start) * 100;
-}
-
-function renderDateLabel() {
-  const host = document.getElementById("tl-nav");
-  if (!host) return;
-  const d = state.currentDate;
-  const diff = dayOffset(d);
-  const bounds = navBounds();
-  host.innerHTML = dateNavHtml({
-    prev: 'id="nav-prev"',
-    next: 'id="nav-next"',
-    today: diff === 0 ? null : 'id="nav-today"',
-    prevDisabled: diff <= bounds.min,
-    nextDisabled: diff >= bounds.max,
-    label: `<span id="tl-date-label"><span class="tl-dow">${escHtml(weekdayOf(d).long)}</span>` + `<span class="tl-dm">${d.getDate()} ${escHtml(_MONTHS_SHORT[d.getMonth()])}</span></span>`
   });
 }
 

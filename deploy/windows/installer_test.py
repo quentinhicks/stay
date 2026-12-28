@@ -5,8 +5,10 @@
 It installs for one person without asking anything, starts the installed app,
 pastes a setup link into its first window, chooses the password, and finds the
 day on screen. Then: the computer's key was kept, the hotkey bridge answers with
-it, a second start opens nothing, a restart asks nothing, an update keeps the
-sign-in, and uninstalling leaves nothing behind.
+it, a second start opens nothing, a restart asks nothing, Ctrl+Alt+I captures
+from another program, also with no connection, Ctrl+Alt+O shows Clarify, a newer server brings newer
+windows and one whose windows are broken does not, an update by installer keeps
+the sign-in, and uninstalling leaves nothing behind.
 
 It installs and removes a program, so it refuses to run outside CI.
 """
@@ -21,6 +23,7 @@ import tempfile
 import time
 import urllib.request
 
+from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
 
 if not (os.environ.get('CI') and sys.platform == 'win32'):
@@ -123,12 +126,68 @@ def shot(p, name):
 
 # ── a copy for someone else, as new-copy.sh makes one ──
 data = tempfile.mkdtemp()
-server = subprocess.Popen([sys.executable, os.path.join(ROOT, 'app.py')],
+base = 'http://127.0.0.1:%d' % PORT
+
+
+def serve(root):
+    it = subprocess.Popen([sys.executable, os.path.join(root, 'app.py')],
                           env=dict(os.environ, PT_HEADLESS='1', PT_COPY='1', PT_HOST='127.0.0.1',
                                    PT_PORT=str(PORT), PT_DATA_DIR=data),
-                          stdout=open(os.path.join(OUT, 'server.log'), 'wb'), stderr=subprocess.STDOUT)
-base = 'http://127.0.0.1:%d' % PORT
-until(lambda: urllib.request.urlopen(base + '/login', timeout=3).status == 200)
+                          stdout=open(os.path.join(OUT, 'server.log'), 'ab'), stderr=subprocess.STDOUT)
+    until(lambda: urllib.request.urlopen(base + '/login', timeout=3).status == 200)
+    return it
+
+
+def release(line):
+    """The code with one more line in its windows, as a later version has."""
+    root = os.path.join(tempfile.mkdtemp(), 'code')
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns(
+        '.git', 'build-env', 'test-env', 'dist', 'build', 'installer-test', 'tests', '__pycache__'))
+    with open(os.path.join(root, 'windows.py'), 'a', encoding='utf-8') as f:
+        f.write('\n\n' + line + '\n')
+    return root
+
+
+# ── the capture key, pressed as a person does ──
+def press(*keys, held=()):
+    user = ctypes.windll.user32
+    for k in held:
+        user.keybd_event(k, 0, 0, 0)
+    for k in keys:
+        user.keybd_event(k, 0, 0, 0)
+        user.keybd_event(k, 0, 2, 0)
+        time.sleep(0.05)
+    for k in reversed(held):
+        user.keybd_event(k, 0, 2, 0)
+
+
+def box(title='Capture'):
+    user = ctypes.windll.user32
+    hwnd = user.FindWindowW(None, title)
+    return hwnd if hwnd and user.IsWindowVisible(hwnd) else None
+
+
+def capture(word, picture):
+    """Ctrl+Alt+I, the word, Enter. Whether the box came up, and went away again."""
+    user = ctypes.windll.user32
+    press(ord('I'), held=(0x11, 0x12))
+    if not until(lambda: box() and user.GetForegroundWindow() == box(), 15):
+        return 'it did not come to the front'
+    time.sleep(1)
+    press(*word.upper().encode())
+    time.sleep(0.5)
+    ImageGrab.grab().save(os.path.join(OUT, picture + '.png'))
+    press(0x0D)
+    time.sleep(1)
+    ImageGrab.grab().save(os.path.join(OUT, picture + '-said.png'))
+    return '' if until(lambda: not box(), 20) else 'it did not go away'
+
+
+def inbox():
+    return [i['content'] for i in json.loads(urllib.request.urlopen('http://127.0.0.1:5000/api/inbox', timeout=5).read())]
+
+
+server = serve(ROOT)
 link = base + subprocess.run([sys.executable, os.path.join(ROOT, 'access.py')], capture_output=True, text=True,
                              env=dict(os.environ, PT_DATA_DIR=data)).stdout.strip()
 
@@ -168,9 +227,10 @@ try:
             login.fill('input[name=again]', PASSWORD)
             login.click('button')
             login.wait_for_selector('#top-nav', state='attached', timeout=30000)
-            time.sleep(3)
+            # Its settings come after the page: how long after is up to the machine.
+            own = until(lambda: login.evaluate('!!(state.settings || {}).own_copy'), 20)
             shot(login, '3-the-day')
-            check('...and then the app', login.evaluate('state.settings.own_copy') is True)
+            check('...and then the app', bool(own), login.evaluate('JSON.stringify(state.settings || null)')[:300])
 
         check('its window fills the screen', bool(until(full, 10)))
 
@@ -188,6 +248,24 @@ try:
         until(lambda: not full(), 10)
         start().wait(30)
         check('...also when it was minimized', bool(until(full, 10)))
+        user.ShowWindow(user.FindWindowW(None, 'STAY'), 6)
+        said = capture('milk', '3-capture')
+        check('Ctrl+Alt+I captures with the app minimized, and the box leaves', not said, said)
+        check('...into the inbox', bool(until(lambda: 'milk' in inbox(), 15)), until(inbox, 5))
+        # In the first session: its page was the sign-in's until a minute ago.
+        strip = page(r'/clarify$', 30)
+        if check('Clarify is ready after the first sign-in', strip and until(
+                lambda: strip.evaluate("typeof openClarify === 'function'"), 30)):
+            time.sleep(3)
+            press(ord('O'), held=(0x11, 0x12))
+            check('Ctrl+Alt+O shows it, in front', bool(until(
+                lambda: box('Clarify') and user.GetForegroundWindow() == box('Clarify'), 15)))
+            check('...with what was captured', bool(until(lambda: 'milk' in strip.inner_text('body') or any(
+                'milk' in v for v in strip.eval_on_selector_all('input, textarea', 'l => l.map(e => e.value)')), 15)))
+            time.sleep(1)
+            ImageGrab.grab().save(os.path.join(OUT, '3-clarify.png'))
+            press(ord('O'), held=(0x11, 0x12))
+            check('...and puts it away', bool(until(lambda: not box('Clarify'), 15)))
         # A new browser profile writes its first cookies to disk after about half a
         # minute. Closed within seconds of the very first sign-in, it may ask for
         # the password once more; from then on it has always kept it.
@@ -202,10 +280,36 @@ try:
         check('a shortcut set to run minimized opens it filling the screen too', bool(until(full, 20)))
         close()
 
+        newer = release("if os.environ.get('PT_SERVER'):\n    open('newer.txt', 'w').close()")
+        server.kill(), server.wait()
+        server = serve(newer)
+        mark = os.path.join(KEPT, 'data', 'newer.txt')
+        start()
+        after = page(r'127\.0\.0\.1:%d/?$' % PORT, 90)
+        check('a newer server brings newer windows, with no installer', day(after, '5-newer') and os.path.exists(mark))
+        state = lambda: json.load(open(os.path.join(KEPT, 'code', 'state.json')))
+        check('...which count as good once they stood', bool(until(lambda: state()['good'] == state()['next'] != '', 30)), state())
+        server.kill(), server.wait()
+        said = capture('eggs', '5-no-connection')
+        check('with no connection it captures too', not said, said)
+        check('...and keeps it on this computer', len(os.listdir(os.path.join(KEPT, 'unsent'))) == 1)
+        close()
+
+        stood = state()['good']
+        broken = release("if os.environ.get('PT_SERVER'):\n    raise RuntimeError('a broken version')")
+        server = serve(broken)
+        os.remove(mark)
+        start()
+        after = page(r'127\.0\.0\.1:%d/?$' % PORT, 90)
+        check('windows that do not open are left for the last that did', day(after, '6-broken') and os.path.exists(mark))
+        check('...and refused', state()['refused'] and state()['good'] == stood, state())
+        check('what was kept has been sent', bool(until(lambda: 'eggs' in inbox(), 20)), until(inbox, 5))
+        close()
+
         check('an update installs over it', install('update.log') == 0)
         start()
         after = page(r'127\.0\.0\.1:%d/?$' % PORT, 90)
-        check('...and keeps the sign-in', day(after, '5-after-update'))
+        check('...and keeps the sign-in', day(after, '7-after-update'))
         close()
 
     subprocess.run([os.path.join(APP, 'unins000.exe'), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], timeout=120)

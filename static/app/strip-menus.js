@@ -120,22 +120,6 @@ function stripSearch(spec) {
   });
 }
 
-function tagChipsHtml(vocab, selected, attr, empty) {
-  if (!vocab.length) return empty ? `<span class="cl-hint">${escHtml(empty)}</span>` : "";
-  return vocab.map(t => {
-    const on = selected.has(t);
-    return `<button class="chip${on ? " on" : ""}" ${attr}="${escHtml(t)}"\n      title="${on ? "required — click to clear" : "click to require"}"\n      >${on ? "∧" : ""}${escHtml(t)}</button>`;
-  }).join("");
-}
-
-function pickChipsHtml(opts, current, attr) {
-  return opts.map(o => `<button class="chip${o.value === current ? " on" : ""}"\n    ${attr}="${escHtml(o.value)}"${o.title ? ` title="${escHtml(o.title)}"` : ""}\n    >${escHtml(o.label)}</button>`).join("");
-}
-
-function toggleChipHtml(on, attrs, label) {
-  return `<button class="chip${on ? " on" : ""}" ${attrs}>${escHtml(label)}</button>`;
-}
-
 function toggleInSet(set, v) {
   if (set.has(v)) set.delete(v); else set.add(v);
 }

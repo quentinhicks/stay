@@ -193,7 +193,7 @@ function mapSections(items, inboxItems) {
   items.forEach(i => {
     (byArea[i.area_id || 0] = byArea[i.area_id || 0] || []).push(i);
   });
-  const areas = (state.areas || []).filter(a => a.type === "standard" && (byArea[a.id] || !narrowed && a.active));
+  const areas = (state.areas || []).filter(a => byArea[a.id] || !narrowed && a.active);
   const secs = areas.map(a => ({
     key: `a${a.id}`,
     name: a.name,
@@ -550,7 +550,6 @@ function renderMap() {
     });
     const crumb = i => {
       const parts = [];
-      if (i.domain_name) parts.push(i.domain_name);
       if (i.area_name) parts.push(i.area_name);
       const p = i.project_id && byId[i.project_id];
       if (p) parts.push(p.content);
@@ -638,7 +637,7 @@ function renderMap() {
       const srcId = dragId || parseInt(e.dataTransfer.getData("text/plain"));
       if (!canDrop(srcId, id)) return;
       dragId = null;
-      if (byId[srcId]) undoablePatch(byId[srcId], [ "project_id", "area_id", "domain_id" ], `filed "${byId[srcId].content}"`);
+      if (byId[srcId]) undoablePatch(byId[srcId], [ "project_id", "area_id" ], `filed "${byId[srcId].content}"`);
       await patchItem(srcId, {
         project_id: id
       });
@@ -687,13 +686,9 @@ function renderMap() {
 async function mapMoveToArea(item, areaId) {
   if (!item) return;
   const name = areaId ? ((state.areas || []).find(a => a.id === areaId) || {}).name : "General";
-  undoablePatch(item, [ "project_id", "area_id", "domain_id" ], `moved "${item.content}" to ${name}`);
-  await patchInboxItem(item.id, areaId ? {
-    area_id: areaId,
-    project_id: null
-  } : {
-    area_id: null,
-    domain_id: null,
+  undoablePatch(item, [ "project_id", "area_id" ], `moved "${item.content}" to ${name}`);
+  await patchInboxItem(item.id, {
+    area_id: areaId || null,
     project_id: null
   });
   await mapAfterWrite();
@@ -710,7 +705,7 @@ function mapAreaPicker(item) {
   const choices = [ {
     id: null,
     name: "General"
-  }, ...(state.areas || []).filter(a => a.type === "standard" && a.active) ].filter(a => a.id !== here).map(a => ({
+  }, ...(state.areas || []).filter(a => a.active) ].filter(a => a.id !== here).map(a => ({
     label: a.name,
     run: () => mapMoveToArea(item, a.id)
   }));
@@ -840,7 +835,7 @@ function mapRenameArea(id) {
 }
 
 function areaOrderIds() {
-  const ids = (state.areas || []).filter(a => a.type === "standard").map(a => a.id);
+  const ids = (state.areas || []).map(a => a.id);
   const g = parseInt((state.settings || {}).general_area_position);
   ids.splice(Number.isNaN(g) ? ids.length : Math.min(g, ids.length), 0, 0);
   return ids;

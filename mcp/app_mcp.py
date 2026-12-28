@@ -29,19 +29,17 @@ def app_guide(a):
 
 def app_refresh(a):
     reason = need_reason(a)
-    said = []
-    for what, path in (('Google Calendar', '/api/gcal/refresh'), ('the spreadsheet', '/api/sheets/refresh')):
-        try:
-            failed = [f.get('name') for f in call('POST', path, None, reason).get('failed') or []]
-            said.append(f'{what}: ' + (f'could not read {", ".join(map(str, failed))}' if failed else 'read'))
-        except ToolError as e:
-            said.append(f'{what}: not read ({e})')
-    return '; '.join(said) + '. The app\'s window reads itself again once you have answered.'
+    try:
+        failed = [f.get('name') for f in call('POST', '/api/gcal/refresh', None, reason).get('failed') or []]
+        said = f'could not read {", ".join(map(str, failed))}' if failed else 'read'
+    except ToolError as e:
+        said = f'not read ({e})'
+    return f'Google Calendar: {said}. The app\'s window reads itself again once you have answered.'
 
 
 TOOLS = {
-    'app_refresh': (app_refresh, 'Refresh the app, as Ctrl+R does: read Google Calendar and the spreadsheet again, '
-                    'then the window itself, with the newest version of the app if there is one.',
+    'app_refresh': (app_refresh, 'Refresh the app, as Ctrl+R does: read Google Calendar again, then '
+                    'the window itself, with the newest version of the app if there is one.',
                     {'reason': {'type': 'string', 'description': 'why, shown to him beside the change'}}, ['reason']),
     'app_guide': (app_guide, 'What the app can do and the exact request for each thing, by topic. Read the topic '
                   'before an app_request you have not made before, and before saying the app cannot do something. '

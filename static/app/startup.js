@@ -58,7 +58,7 @@ function initVisibleHeight() {
 document.addEventListener("DOMContentLoaded", () => {
   initVisibleHeight();
   initThemeToggle();
-  initPanelToggle();
+  initNoticeToggle();
   initBlockEditor();
   initTimeline();
   initHub();
@@ -69,7 +69,6 @@ document.addEventListener("DOMContentLoaded", () => {
   initPrivacyHotkey();
   renderBar();
   initCaptures();
-  initGeo();
   initEngage();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") {
@@ -89,7 +88,6 @@ document.addEventListener("DOMContentLoaded", () => {
   shell.then(() => {
     openEngage(firstEngage);
     initTimezone();
-    refreshSocialDot();
     initRoutes();
     coachLoad();
     initHelp();

@@ -47,8 +47,12 @@ fail_out() {
 mkdir -p "$STAGE"
 chmod 700 "$STAGE"
 python3 - "$APP_DIR/tracker.db" "$STAGE/tracker.db" <<'PY' || fail_out "sqlite snapshot failed"
-import sqlite3, sys
-src = sqlite3.connect(sys.argv[1])
+import sqlite3, sys, urllib.parse
+# `rw`: opened only if it is there. Before the app's first start this would make
+# an empty one, owned by root, that the app then cannot write to (2026-12-28).
+src = sqlite3.connect('file:%s?mode=rw' % urllib.parse.quote(sys.argv[1]), uri=True)
+if not src.execute('SELECT count(*) FROM sqlite_master').fetchone()[0]:
+    sys.exit('there is nothing in %s yet' % sys.argv[1])
 dest = sqlite3.connect(sys.argv[2])
 src.backup(dest)
 dest.close(); src.close()

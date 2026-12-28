@@ -31,7 +31,7 @@ jobs:
         run: |
           [ "v$(cat VERSION)" = "$GITHUB_REF_NAME" ]
           /usr/bin/python3 -m venv /tmp/libraries
-          /tmp/libraries/bin/pip install -q flask gspread google-auth -r deploy/requirements-claude.txt
+          /tmp/libraries/bin/pip install -q flask google-auth -r deploy/requirements-claude.txt
           /tmp/libraries/bin/pip freeze > requirements.lock
           cat requirements.lock
       - name: What servers download
@@ -67,7 +67,7 @@ jobs:
           python -m venv build-env
           build-env\Scripts\python -m pip install -q -r deploy/windows/requirements.txt
           python -m venv test-env
-          test-env\Scripts\python -m pip install -q flask gspread google-auth pywebview playwright tzdata pillow
+          test-env\Scripts\python -m pip install -q flask google-auth pywebview playwright tzdata pillow
       - name: Build
         shell: pwsh
         run: |

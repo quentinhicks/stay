@@ -5,7 +5,7 @@
 
 
 #engage-root {
-  position: relative;  
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -17,10 +17,7 @@
 
 #engage-header {
   display: flex;
-  align-items: baseline;
   gap: 8px;
-  padding: 12px 14px 10px;
-  border-bottom: 1px solid var(--border);
   flex: none;
   flex-wrap: wrap;
   row-gap: 6px;
@@ -64,8 +61,6 @@
 #engage-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 0 calc(var(--gbar-h) + 10px); }
 
 .eg-row { display: flex; align-items: center; gap: 9px; padding: 4px 14px; }
-.eg-time { flex: none; font: 10px var(--font-mono); color: var(--text-secondary); }
-.eg-end { flex: none; font: 10px var(--font-mono); color: var(--text-secondary); }
 .eg-text { flex: 1; font-size: 13px; color: var(--text-primary); min-width: 0; overflow-wrap: anywhere; }
 
 .tl-block, .tl-gcal-event {
@@ -73,8 +68,6 @@
   -webkit-user-select: none;
   user-select: none;
 }
-.eg-past .eg-text { color: var(--text-secondary); }
-.eg-cancelled .eg-text { color: var(--text-secondary); text-decoration: line-through; }
 
 
 .eg-check {
@@ -103,89 +96,6 @@
 .eg-inprog .eg-text { color: var(--accent); }
 
 .eg-dragging { opacity: 0.4; }
-
-
-.eg-routine-btn {
-  flex: none;
-  font: 11px var(--font-mono);
-  color: var(--text-secondary);
-  line-height: 1;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-}
-.eg-routine-btn:hover { color: var(--accent); border-color: var(--accent); }
-.eg-routine-btn-on { color: var(--accent); border-color: var(--accent); background: var(--tint); }
-
-
-.eg-rt-pop {
-  position: absolute;
-  top: 52px;
-  right: 10px;
-  width: 300px;
-  max-height: 72%;
-  overflow-y: auto;
-  background: var(--surface-2);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  z-index: 5;
-}
-
-.eg-rt-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 6px;
-  margin-bottom: 4px;
-}
-.eg-rt-title { flex: 1; font-size: 13px; font-weight: 600; color: var(--text-primary); }
-
-.eg-rt-step,
-.eg-rt-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 0;
-}
-.eg-rt-step .eg-time,
-.eg-rt-step .eg-end { width: auto; }
-.eg-rt-steps { border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-bottom: 4px; }
-
-.eg-rt-check {
-  font-size: 10px;
-  line-height: 12px;
-  text-align: center;
-  color: var(--success);
-}
-.eg-rt-checked { border-color: var(--success); }
-.eg-rt-done { color: var(--text-secondary); text-decoration: line-through; }
-
-.eg-rt-del {
-  flex: none;
-  color: var(--text-secondary);
-  font-size: 12px;
-  padding: 0 3px;
-  opacity: 0.35;
-}
-.eg-rt-item:hover .eg-rt-del { opacity: 1; }
-.eg-rt-del:hover { color: var(--danger); }
-
-.eg-rt-add {
-  font: 11px var(--font-ui);
-  background: transparent;
-  border: none;
-  border-bottom: 1px dashed var(--border);
-  color: var(--text-primary);
-  padding: 4px 0 2px;
-  margin-top: 4px;
-  outline: none;
-}
-.eg-rt-add:focus { border-bottom-color: var(--accent); }
 
 .eg-tag {
   flex: none;
@@ -234,10 +144,6 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-
-#eg-main { --empty-x: 14px; }
-
-
 
 
 :root { --wait-h: 0px; --gbar-h: calc(41px + var(--wait-h) + env(safe-area-inset-bottom)); }

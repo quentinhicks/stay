@@ -1,54 +1,5 @@
-function navBounds() {
-  return {
-    min: -Infinity,
-    max: Infinity
-  };
-}
-
-function dayOffset(date) {
-  const today = new Date;
-  today.setHours(0, 0, 0, 0);
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  return Math.round((d - today) / 864e5);
-}
-
-function domainName(id) {
-  const d = (state.domains || []).find(x => String(x.id) === String(id));
-  return d && d.name || "—";
-}
-
-function domainIdForArea(areaId) {
-  const a = areaId ? (state.areas || []).find(p => String(p.id) === String(areaId)) : null;
-  return a && a.domain_id || null;
-}
-
-function filingDomainId(row) {
-  if (!row) return null;
-  if (row.area_id) return domainIdForArea(row.area_id);
-  return row.domain_id || null;
-}
-
-function filingKey(row) {
-  if (row && row.area_id) return `a:${row.area_id}`;
-  if (row && row.domain_id) return `d:${row.domain_id}`;
-  return "";
-}
-
-function filingBody(key) {
-  const [k, id] = String(key || "").split(":");
-  const n = parseInt(id) || null;
-  return {
-    area_id: k === "a" ? n : null,
-    domain_id: k === "d" ? n : null
-  };
-}
-
-function filingLabel(row) {
-  if (row && row.area_id) {
-    return ((state.areas || []).find(a => String(a.id) === String(row.area_id)) || {}).name || "";
-  }
-  return row && row.domain_id ? domainName(row.domain_id) : "";
+function areaName(id) {
+  return ((state.areas || []).find(a => String(a.id) === String(id)) || {}).name || "";
 }
 
 function preserveCaret(id, rerender) {
@@ -173,87 +124,6 @@ function dueChip(item, cls) {
   return `<span class="${cls} due-chip${due <= wallDay() ? " due-chip-hot" : ""}${own ? "" : " due-chip-inherited"}"${own ? "" : ' title="From the project this belongs to"'}>${dueWords(due)}</span>`;
 }
 
-function geoDistM(aLat, aLng, bLat, bLng) {
-  const R = 6371e3, toR = d => d * Math.PI / 180;
-  const dLat = toR(bLat - aLat), dLng = toR(bLng - aLng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(aLat)) * Math.cos(toR(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-let _geoWatchId = null;
-
-function initGeo() {
-  if (!("geolocation" in navigator)) return;
-  if (_geoWatchId != null) navigator.geolocation.clearWatch(_geoWatchId);
-  let last = null;
-  _geoWatchId = navigator.geolocation.watchPosition(pos => {
-    const {latitude: lat, longitude: lng} = pos.coords;
-    const moved = !last || geoDistM(last.lat, last.lng, lat, lng) > 30;
-    state.geo = {
-      ok: true,
-      lat: lat,
-      lng: lng
-    };
-    if (moved) {
-      last = {
-        lat: lat,
-        lng: lng
-      };
-      renderEngage();
-    }
-  }, () => {
-    const was = state.geo.ok;
-    state.geo = {
-      ok: false
-    };
-    if (was !== false) renderEngage();
-  }, {
-    enableHighAccuracy: false,
-    maximumAge: 6e4,
-    timeout: 2e4
-  });
-}
-
-const DEVICE_TAGS = [ "pc", "phone" ];
-
-function detectDevice() {
-  if (window.pywebview) return "pc";
-  const ua = navigator.userAgent || "";
-  if (/iPhone|iPod|Android|Windows Phone|Mobile/i.test(ua)) return "phone";
-  return (navigator.maxTouchPoints || 0) > 0 && window.matchMedia("(pointer: coarse)").matches ? "phone" : "pc";
-}
-
-function timeGateOn() {
-  return localStorage.getItem("timeGate") !== "off";
-}
-
-function currentDevice() {
-  const override = localStorage.getItem("device");
-  return DEVICE_TAGS.includes(override) ? override : detectDevice();
-}
-
-function deviceTagMap() {
-  const tagDev = {};
-  DEVICE_TAGS.forEach(t => {
-    tagDev[t] = t;
-  });
-  (state.tagDevices || []).forEach(b => {
-    tagDev[b.tag] = b.device;
-  });
-  return tagDev;
-}
-
-function itemOnDevice(item, device, tagDev) {
-  const map = tagDev || deviceTagMap();
-  const devs = itemTags(item).map(t => map[t]).filter(Boolean);
-  return !devs.length || devs.includes(device);
-}
-
-function itemDevices(item, tagDev) {
-  const map = tagDev || deviceTagMap();
-  return [ ...new Set(itemTags(item).map(t => map[t]).filter(Boolean)) ];
-}
-
 function itemTags(item) {
   return ((item.effective_tags != null ? item.effective_tags : item.tags) || "").split(/\s+/).filter(Boolean);
 }
@@ -285,17 +155,7 @@ function parseTags(text) {
 
 function clarifyBarLabel() {
   if (!state.inboxRead) return "Clarify";
-  const device = currentDevice();
-  const tagDev = deviceTagMap();
-  const away = state.inbox.filter(i => !itemOnDevice(i, device, tagDev));
-  const here = state.inbox.length - away.length;
-  if (!away.length) return `Clarify ${here}`;
-  const where = {};
-  away.forEach(i => itemDevices(i, tagDev).forEach(d => {
-    where[d] = (where[d] || 0) + 1;
-  }));
-  const parts = Object.keys(where).sort().map(d => `${where[d]} ${d}`);
-  return `Clarify ${here} · ${parts.join(" ")}`;
+  return `Clarify ${state.inbox.length}`;
 }
 
 function renderInbox() {

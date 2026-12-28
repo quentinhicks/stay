@@ -8,6 +8,7 @@ import money_lesson
 import qr_judge
 import storage
 from web import app, _is_assistant_write, _update_config
+from storage import Refused
 
 
 @app.route('/api/gates/billing')
@@ -76,7 +77,7 @@ def post_gates_lesson():
 @app.route('/api/gates/billing', methods=['PATCH'])
 def patch_gates_billing():
     if _is_assistant_write():
-        return jsonify({'error': 'Only the person changes what a gate costs'}), 403
+        raise Refused('Only the person changes what a gate costs', 403)
     data = request.get_json() or {}
     now = datetime.now()
     change = {}
@@ -86,7 +87,7 @@ def patch_gates_billing():
                 change[k] = (('variable' if data[k] == 'variable' else 'static')
                              if k == 'gate_punishment_mode' else max(0, int(data[k])))
     except (TypeError, ValueError):
-        return jsonify({'error': 'Give each amount as a number'}), 400
+        raise Refused('Give each amount as a number')
     prices = {k: v for k, v in change.items() if k in gate_charges.PRICE_KEYS}
     cap = change.get('gate_weekly_cap_cents')
     if 'armed' in data or 'gate_charging_live' in data:
@@ -95,29 +96,29 @@ def patch_gates_billing():
         change['beeminder_user'] = data['beeminder_user']
     refusal = qr_judge.billing_lock_refusal(change)
     if refusal:
-        return jsonify({'error': refusal}), 409
+        raise Refused(refusal, 409)
     settings = qr_judge.charge_settings()
     after = dict(settings, **{gate_charges.PRICE_KEYS[k]: v for k, v in prices.items()})
     if cap is not None:
         after['cap_cents'] = cap
     if (prices or cap is not None) and gate_charges.price_refusal(after):
-        return jsonify({'error': gate_charges.price_refusal(after)}), 400
+        raise Refused(gate_charges.price_refusal(after))
     user = str(data.get('beeminder_user') or '').strip() or settings['user']
     card = None
     if 'card' in data:
         card, why = gate_charges.card_from(data['card'], user, now)
         if why:
-            return jsonify({'error': why}), 400
+            raise Refused(why)
     if change.get('armed') and not settings['armed_at']:
         if money_lesson.refusal(after):
             return jsonify({'error': money_lesson.refusal(after), 'lesson': True}), 409
         if not (user and (str(data.get('beeminder_auth_token') or '').strip() or settings['token'])):
-            return jsonify({'error': 'Save the Beeminder user and token before charging can be switched on'}), 409
+            raise Refused('Save the Beeminder user and token before charging can be switched on', 409)
         if not (card or gate_charges.card(storage.get_settings(), user)):
             return jsonify({'error': 'Say which card Beeminder charges, and confirm the limit you set on it, '
                                      'before charging can be switched on', 'card': True}), 409
         if gate_charges.price_refusal(after):
-            return jsonify({'error': gate_charges.price_refusal(after)}), 409
+            raise Refused(gate_charges.price_refusal(after), 409)
     cap_was = None
     if cap is not None:
         cap_was, ask = gate_charges.cap_change(cap, data.get('confirm') is True, now)

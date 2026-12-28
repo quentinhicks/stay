@@ -114,7 +114,6 @@ async function setCalView(view) {
   calWeek.pop = null;
   document.getElementById("cal-overlay").classList.add("cal-wk");
   calFilter.render();
-  state.gateSel = null;
   await refreshCalWeek();
 }
 
@@ -566,6 +565,7 @@ function renderCalWeek() {
     end: end
   };
   fitCalPops();
+  wireCardDrag();
   const taskIn = calWeek.taskPop && calWeek.taskPop.focus && host.querySelector(".wk-task-add");
   if (taskIn) {
     taskIn.focus();
@@ -588,6 +588,7 @@ function renderCalWeek() {
       repaint: () => renderCalWeek()
     };
     initBlockBarDrag(col, d, geo);
+    wirePlanTaskDrag(col);
     wirePlanFloatDrag(col, d);
     wireSelDrag(col);
     col.querySelectorAll(".wk-gate[data-node]").forEach(btn => {
@@ -633,7 +634,7 @@ async function refreshCalendar() {
     const read = await refreshExternal();
     setDismissals(await apiGet("/api/dismissals", null));
     state.accountabilityNodes = await apiGet("/api/accountability/nodes", state.accountabilityNodes);
-    if (calWeek.on) await refreshCalWeek(); else await fetchOverridesForDate(state.currentDate);
+    await refreshCalWeek();
     return read;
   } finally {
     calRefreshing = false;

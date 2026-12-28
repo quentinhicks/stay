@@ -42,13 +42,11 @@
     --background: var(--surface-mid);
     --border: 1px solid var(--border-soft);
     --color: var(--text-secondary);
-    --color-selected: var(--text-primary);
   }
   #tab-dock ion-tab-button {
     position: relative;
     --background: transparent;
     --color: var(--text-secondary);
-    --color-selected: var(--text-primary);
     --ripple-color: transparent;
     font-family: var(--font-ui);
   }
@@ -81,8 +79,6 @@
 
 @keyframes sheet-rise { from { transform: translateY(100%); } }
 @media (max-width: 899px) {
-  
-  body.gates-sheet #be-panes { overflow: hidden; }
   .sheet {
     
     max-height: calc(var(--vvh, 100dvh) - var(--gbar-h) - var(--tnav-h));

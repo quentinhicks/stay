@@ -4,7 +4,7 @@ import time
 import zoneinfo
 from datetime import date as date_cls
 
-from flask import jsonify, request
+from flask import Response, jsonify, request
 
 import access
 import backup_watch
@@ -14,7 +14,9 @@ import daybook
 import gate_charges
 import money_lesson
 import storage
+import window_code
 from web import app, _app_url, _app_url_source, _detect_app_url, _gate_scan_url, _REPO_DIR
+from storage import Refused
 from routes.phone import _push
 from routes.events import _refresh_all_calendars
 
@@ -22,6 +24,14 @@ from routes.events import _refresh_all_calendars
 @app.route('/api/assistant/changes')
 def assistant_changes():
     return jsonify(storage.get_assistant_changes())
+
+
+@app.route('/api/window-code')
+def get_window_code():
+    version, body = window_code.pack(_REPO_DIR)
+    resp = Response(body, mimetype='application/zip')
+    resp.set_etag(version)
+    return resp.make_conditional(request)
 
 
 @app.route('/api/about')
@@ -81,7 +91,7 @@ def get_settings():
 
 def _served_settings():
     return dict(storage.get_settings(), gate_scan_url=_gate_scan_url(),
-                app_url=_app_url(), social_enabled=storage.SOCIAL_ENABLED,
+                app_url=_app_url(),
                 own_copy=access.is_copy(), self_hosted=access.self_hosted(), version=VERSION, login_on=access.login_needed(),
                 backup_trouble=backup_watch.trouble(),
                 **changes.served())
@@ -113,13 +123,13 @@ def patch_settings():
     base = data.pop('base', None) or {}
     if 'timezone' in data and data['timezone'] not in VALID_TIMEZONES \
             and data['timezone'] not in zoneinfo.available_timezones():
-        return jsonify({'error': 'unknown timezone'}), 400
+        raise Refused('unknown timezone')
     if 'gate_streak_since' in data:
-        return jsonify({'error': 'gate_streak_since is written once by the server'}), 400
+        raise Refused('gate_streak_since is written once by the server')
     if any(k in MONEY_SETTINGS or k.startswith('beat_') for k in data):
-        return jsonify({'error': 'What a gate costs is set on the Gates page'}), 400
+        raise Refused('What a gate costs is set on the Gates page')
     if money_lesson.PASSED in data:
-        return jsonify({'error': 'The money questions are marked by the server'}), 400
+        raise Refused('The money questions are marked by the server')
     for role, key in day_marks.ROLES.items():
         if key in data:
             day_marks.link(role, data.pop(key))

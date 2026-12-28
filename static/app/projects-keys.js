@@ -72,7 +72,7 @@ function todoRowKeys(e, c) {
 
 function noSurfaceOver() {
   const settings = document.getElementById("modal-overlay");
-  return !(settings && !settings.classList.contains("hidden")) && !(clarifyView.open && !clarifyView.picking) && !entrySheet.open && !seSheet.kind && !objMenu.open && !occasionView.open && !ctxSheet.tag && !coachPrefs.open;
+  return !(settings && !settings.classList.contains("hidden")) && !(clarifyView.open && !clarifyView.picking) && !entrySheet.open && !seSheet.kind && !objMenu.open && !coachPrefs.open;
 }
 
 function typingIn(t) {
@@ -202,27 +202,6 @@ async function mapDeleteSel(item, keep) {
   }
   mapView.sel = next ? parseInt(next.dataset.id) : null;
   await mapAfterWrite();
-}
-
-function mapPromptLocation(item) {
-  const bound = [ ...new Set((state.tagLocations || []).map(b => b.tag)) ].sort();
-  openEntrySheet({
-    title: `Location — ${item.content}`,
-    placeholder: "Where? e.g. home, office, errands",
-    suggest: bound,
-    button: "Add",
-    closeOnAdd: true,
-    add: async raw => {
-      const tag = raw.trim().toLowerCase().replace(/^[#@]/, "").replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "");
-      if (!tag) {
-        toast("A location is letters, numbers and dashes");
-        return;
-      }
-      const own = ownTags(item);
-      if (own.includes(tag)) return;
-      await mapSetTags(item, [ ...own, tag ], `location ${tag} on "${item.content}"`);
-    }
-  });
 }
 
 let mapAltAlone = false;
@@ -387,11 +366,6 @@ function mapRowVerbs(item) {
     label: multi ? "Clear multitask" : "Multitask",
     run: () => mapSetTags(item, multi ? own.filter(x => x !== "multitask") : [ ...own, "multitask" ], `${multi ? "cleared" : "set"} multitask on "${item.content}"`)
   }, {
-    key: "l",
-    menu: false,
-    label: "Location…",
-    run: () => mapPromptLocation(item)
-  }, {
     key: "p",
     menu: parked,
     label: parked ? "Bring back from someday" : "Park in someday",
@@ -425,7 +399,7 @@ document.addEventListener("contextmenu", e => {
   mapSelSync();
   const item = mapSelItem();
   if (!item) return;
-  openObjectMenu(e.clientX, e.clientY, "item", item.id, [ ...item.kind === "project" ? clarifyPickVerb({
+  openObjectMenu(e.clientX, e.clientY, "item", item.id, [ ...item.kind === "project" || !item.project_id ? clarifyPickVerb({
     projectId: item.id
   }) : [], ...mapRowVerbs(item).filter(v => v.menu !== false).map(v => ({
     label: v.label,

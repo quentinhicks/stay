@@ -4,9 +4,9 @@ import os
 PATH = os.environ.get('QPA_KEY_FILE') or os.path.join(os.path.expanduser('~'), '.qpa-keys.json')
 
 
-def _all():
+def _all(path=None):
     try:
-        with open(PATH, encoding='utf-8') as f:
+        with open(path or PATH, encoding='utf-8') as f:
             got = json.load(f)
         return got if isinstance(got, dict) else {}
     except (OSError, ValueError):
@@ -15,6 +15,10 @@ def _all():
 
 def get(server):
     return os.environ.get('QPA_KEY') or _all().get((server or '').rstrip('/')) or ''
+
+
+def stored(server, path):
+    return _all(path).get(server) or ''
 
 
 def keep(server, key):

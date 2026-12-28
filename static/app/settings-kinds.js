@@ -44,7 +44,7 @@ const SETTINGS_SHEETS = {
         openSeSheet("block", null, reopenBlockCategory(c.key), {
           label: v.label.trim() || c.label,
           color: v.color,
-          area: g ? filingKey(g) : "",
+          area: g ? g.area_id || "" : "",
           location: g ? g.location_id || "" : ""
         });
       }
@@ -59,7 +59,7 @@ const SETTINGS_SHEETS = {
           day_of_week: r.day_of_week,
           start_time: r.start_time,
           end_time: r.end_time,
-          ...filingBody(filingKey(r)),
+          area_id: r.area_id || null,
           location_id: r.location_id || null
         });
         if (!res || !res.ok) {
@@ -111,7 +111,7 @@ const SETTINGS_SHEETS = {
       days: g.days.slice(),
       start: g.start_time,
       end: g.end_time,
-      area: filingKey(g),
+      area: g.area_id || "",
       location: g.location_id || "",
       description: g.description || "",
       priority: g.priority ? String(g.priority) : "",
@@ -192,7 +192,7 @@ const SETTINGS_SHEETS = {
         days: v.days,
         start_time: v.start,
         end_time: v.end,
-        ...filingBody(v.area),
+        area_id: parseInt(v.area) || null,
         location_id: v.location || null,
         description: v.description.trim(),
         priority: v.priority ? Number(v.priority) : null
@@ -207,7 +207,6 @@ const SETTINGS_SHEETS = {
             start_time: g.start_time,
             end_time: g.end_time,
             area_id: g.area_id || null,
-            domain_id: g.domain_id || null,
             location_id: g.location_id || null,
             description: g.description || "",
             priority: g.priority || null
@@ -361,7 +360,7 @@ const SETTINGS_SHEETS = {
       if (!v.anchor) return "Set the day it starts.";
       const body = {
         name: v.name.trim(),
-        ...filingBody(v.area),
+        area_id: parseInt(v.area) || null,
         kind: v.kind,
         anchor_date: v.anchor,
         interval: parseInt(v.interval) || 1
@@ -388,274 +387,35 @@ const SETTINGS_SHEETS = {
     title: it => it ? "Area" : "Add area",
     save: it => it ? "Save area" : "Add area",
     removeLabel: "Delete area",
-    confirm: it => `Delete area "${it.name}"? What is filed under it moves to ` + (it.domain_id ? `the ${domainName(it.domain_id)} domain.` : "nothing in particular."),
+    confirm: it => `Delete area "${it.name}"? What is filed under it moves to nothing in particular.`,
     blank: () => ({
-      name: "",
-      type: "standard",
-      domain: ""
+      name: ""
     }),
     load: a => ({
       name: a.name,
-      type: a.type,
-      domain: a.domain_id || "",
-      qr: a.qr_node_id || "",
       active: !!a.active
     }),
-    fields: (v, it) => {
-      const types = [ {
-        value: "standard",
-        name: "Standard"
-      }, {
-        value: "review",
-        name: "Review"
-      }, {
-        value: "sleep",
-        name: "Sleep"
-      }, {
-        value: "routine",
-        name: "Routine"
-      } ];
-      if (!it) return [ {
-        key: "name",
-        label: "Name",
-        kind: "text",
-        placeholder: "Area name"
-      }, {
-        key: "type",
-        label: "Type",
-        kind: "select",
-        half: true,
-        options: () => types
-      } ];
-      return [ {
-        key: "name",
-        label: "Name",
-        kind: "text",
-        placeholder: "Area name"
-      }, {
-        key: "type",
-        label: "Type",
-        kind: "select",
-        half: true,
-        rerender: true,
-        options: () => types
-      }, ...v.type === "routine" ? [ {
-        key: "qr",
-        label: "Gate anchor",
-        kind: "select",
-        options: () => [ {
-          value: "",
-          name: "no gate anchor"
-        } ].concat((state.accountabilityNodes || []).filter(n => n.active).map(n => ({
-          value: n.id,
-          name: n.label
-        })))
-      } ] : [], seStateRow("Paused: not offered anywhere new. Its items and history stay.") ];
-    },
+    fields: (v, it) => [ {
+      key: "name",
+      label: "Name",
+      kind: "text",
+      placeholder: "Area name"
+    }, ...it ? [ seStateRow("Paused: not offered anywhere new. Its items and history stay.") ] : [] ],
     submit: async (v, a) => {
-      if (!a) {
-        if (!v.name.trim()) return "Name is required.";
-        await apiSend("/api/areas", "POST", {
-          name: v.name.trim(),
-          type: v.type,
-          domain_id: parseInt(v.domain) || null
-        });
-        await refreshBlockEditor();
-        return null;
-      }
-      const patch = async body => apiSend(`/api/areas/${a.id}`, "PATCH", body);
-      if (!v.name.trim()) return "Name is required.";
-      if (v.name.trim() !== a.name) await patch({
-        name: v.name.trim()
-      });
-      if (v.type !== a.type) await patch({
-        type: v.type
-      });
-      if (String(v.domain) !== String(a.domain_id || "")) {
-        const res = await patch({
-          domain_id: parseInt(v.domain) || null
-        });
-        if (!res.ok) return (await res.json().catch(() => ({}))).error || "That area cannot move domain.";
-      }
-      if (v.type === "routine" && String(v.qr) !== String(a.qr_node_id || "")) {
-        await patch({
-          qr_node_id: v.qr ? parseInt(v.qr) : null
-        });
-      }
-      if (v.active !== !!a.active) await patch({
+      const name = v.name.trim();
+      if (!name) return "Name is required.";
+      await (a ? apiSend(`/api/areas/${a.id}`, "PATCH", {
+        name: name,
         active: v.active ? 1 : 0
-      });
+      }) : apiSend("/api/areas", "POST", {
+        name: name
+      }));
       await refreshBlockEditor();
       return null;
     },
     remove: async a => {
-      const res = await apiSend(`/api/areas/${a.id}`, "DELETE");
-      if (!res.ok) {
-        toast((await res.json().catch(() => ({}))).error || "That area cannot be deleted.");
-        return;
-      }
+      await apiSend(`/api/areas/${a.id}`, "DELETE");
       await refreshBlockEditor();
-    }
-  },
-  domain: {
-    title: it => it ? "Domain" : "Add domain",
-    save: () => "Save domain",
-    removeLabel: "Delete domain",
-    confirm: it => `Delete domain "${it.name}"? Its areas stay, in no domain, and what ` + "was filed under it is filed under nothing.",
-    blank: () => ({
-      name: "",
-      color: "",
-      active: true
-    }),
-    load: d => ({
-      name: d.name,
-      color: d.color || "",
-      active: d.active !== 0
-    }),
-    fields: (v, it) => [ {
-      key: "name",
-      label: "Name",
-      kind: "text",
-      placeholder: "Domain name"
-    }, {
-      key: "color",
-      label: "Colour",
-      kind: "swatches",
-      clearable: true,
-      hint: "What planned hours for this domain draw in on the calendar."
-    }, ...it ? [ seStateRow("Paused: not offered when filing. Its areas keep working.") ] : [] ],
-    submit: async (v, d) => {
-      const name = v.name.trim();
-      if (!name) return "Name is required.";
-      if (d) {
-        await apiSend(`/api/domains/${d.id}`, "PATCH", {
-          name: name,
-          color: v.color || "",
-          active: v.active ? 1 : 0
-        });
-      } else {
-        await apiSend("/api/domains", "POST", {
-          name: name,
-          color: v.color || ""
-        });
-      }
-      await refreshBlockEditor();
-      renderTimeline();
-      return null;
-    },
-    remove: async d => {
-      await apiSend(`/api/domains/${d.id}`, "DELETE");
-      await refreshBlockEditor();
-    }
-  },
-  metric: {
-    title: it => it ? it.name : "Add metric",
-    save: it => it ? "Save metric" : "Add metric",
-    removeLabel: "Delete metric",
-    confirm: it => `Delete "${it.name}" and every answer ever recorded for it?\n\n` + "Pause instead if you want to stop being asked but keep the history.",
-    blank: () => ({
-      name: "",
-      kind: "scale",
-      prompt: "",
-      scale_min: 1,
-      scale_max: 7,
-      unit: "",
-      days: [],
-      active: true
-    }),
-    load: m => ({
-      name: m.name,
-      kind: m.kind,
-      prompt: m.prompt || "",
-      scale_min: m.scale_min,
-      scale_max: m.scale_max,
-      unit: m.unit || "",
-      days: [ ...m.days_of_week || "" ].map(Number),
-      active: !!m.active
-    }),
-    fields: (v, it) => [ {
-      key: "name",
-      label: "Name",
-      kind: "text",
-      placeholder: "e.g. Mood"
-    }, {
-      key: "kind",
-      label: "Answer",
-      kind: "select",
-      rerender: true,
-      options: () => Object.entries(METRIC_KIND_LABELS).map(([value, name]) => ({
-        value: value,
-        name: name
-      }))
-    }, ...v.kind === "scale" ? [ {
-      key: "scale_min",
-      label: "From",
-      kind: "number",
-      half: true
-    }, {
-      key: "scale_max",
-      label: "To",
-      kind: "number",
-      half: true
-    } ] : [], ...v.kind === "count" ? [ {
-      key: "unit",
-      label: "Unit",
-      kind: "text",
-      placeholder: "e.g. cups",
-      hint: "optional — what the number counts"
-    } ] : [], {
-      key: "prompt",
-      label: "Asked as",
-      kind: "text",
-      placeholder: "optional — the wording it is asked in"
-    }, {
-      key: "days",
-      label: "Days",
-      kind: "days",
-      hint: v.days.length && v.days.length < 7 ? "Only on the lit days — and only if the step itself runs that day." : "Every day the step that asks it runs."
-    }, ...it ? [ {
-      key: "asked",
-      label: "Asked on",
-      kind: "static",
-      text: (it.steps || []).length ? it.steps.map(s => s.flow_name).join(", ") : "nothing yet",
-      hint: "Where it was asked. Routines are plain lists now " + "(2026-10-05), so nothing new asks it yet."
-    } ] : [], ...it ? [ seStateRow("Paused: not asked and not offered on a step. " + "Every answer already recorded stays.") ] : [] ],
-    submit: async (v, it) => {
-      if (!v.name.trim()) return "Name is required.";
-      const min = parseInt(v.scale_min), max = parseInt(v.scale_max);
-      if (v.kind === "scale" && (isNaN(min) || isNaN(max) || min >= max)) {
-        return "A scale needs a low number and a higher one.";
-      }
-      const body = {
-        name: v.name.trim(),
-        kind: v.kind,
-        prompt: v.prompt.trim(),
-        unit: v.unit.trim(),
-        days_of_week: v.days.join("")
-      };
-      if (v.kind === "scale") {
-        body.scale_min = min;
-        body.scale_max = max;
-      }
-      if (it) {
-        body.active = v.active ? 1 : 0;
-        const res = await apiSend(`/api/metrics/${it.id}`, "PATCH", body);
-        if (!res.ok) return "Error saving metric.";
-      } else {
-        const res = await apiSend("/api/metrics", "POST", body);
-        if (!res.ok) return "Error adding metric.";
-        const created = await res.json();
-        pushUndo(`added metric "${created.name}"`, async () => {
-          await apiSend(`/api/metrics/${created.id}`, "DELETE");
-          await refreshMetricsSettings();
-        });
-      }
-      await refreshMetricsSettings();
-      return null;
-    },
-    remove: async m => {
-      await apiSend(`/api/metrics/${m.id}`, "DELETE");
-      await refreshMetricsSettings();
     }
   },
   dayblock: {
@@ -675,7 +435,7 @@ const SETTINGS_SHEETS = {
       date: b.date,
       start: clockHHMM(b.start_min),
       end: clockHHMM(b.end_min),
-      area: filingKey(b),
+      area: b.area_id || "",
       description: b.description || ""
     }),
     fields: v => [ {
@@ -719,7 +479,7 @@ const SETTINGS_SHEETS = {
         date: v.date,
         start_min: lo,
         end_min: end,
-        ...filingBody(v.area),
+        area_id: parseInt(v.area) || null,
         description: (v.description || "").trim()
       };
       const prev = {};
@@ -818,8 +578,7 @@ const SETTINGS_SHEETS = {
           active: v.active ? 1 : 0
         });
         if (!res.ok) return "Error saving location.";
-        state.locations = await fetch("/api/locations").then(r => r.json()).catch(() => state.locations);
-        await renderQrManager();
+        await readGates();
         return null;
       }
       const lat = parseFloat(v.lat);
@@ -833,13 +592,12 @@ const SETTINGS_SHEETS = {
         radius_m: isNaN(radius) ? null : radius,
         active: v.offer === false ? 0 : 1
       });
-      state.locations = await fetch("/api/locations").then(r => r.json()).catch(() => state.locations);
-      await renderQrManager();
+      await readGates();
       return null;
     },
     remove: async l => {
       await apiSend(`/api/locations/${l.id}`, "DELETE");
-      await renderQrManager();
+      await readGates();
     }
   },
   calendar: {
@@ -898,6 +656,147 @@ const SETTINGS_SHEETS = {
     remove: async c => {
       await apiSend(`/api/calendars/${c.id}`, "DELETE");
       await refreshCalendars();
+    }
+  },
+  occasion: {
+    title: o => o ? "Occasion" : "Add occasion",
+    save: o => o ? "Save occasion" : "Create occasion",
+    removeLabel: "Delete occasion",
+    confirm: o => `Delete "${o.name}"? Its ${plural(o.items.length, "standing action")}` + " go with it. Actions already on a day stay.",
+    blank: () => ({
+      name: "",
+      match: ""
+    }),
+    load: o => ({
+      name: o.name,
+      match: o.match_text,
+      active: !!o.active
+    }),
+    fields: (v, o) => [ {
+      key: "name",
+      label: "Called",
+      kind: "text",
+      placeholder: "e.g. Dave 1:1"
+    }, {
+      key: "match",
+      label: "Fires on",
+      kind: "text",
+      placeholder: "e.g. dave",
+      hint: "Any event whose title contains this, in capitals or not."
+    }, ...o ? [ ...o.items, null ].map((it, i) => ({
+      key: `item_${it ? it.id : "new"}`,
+      label: i === 0 ? "Every time" : "",
+      kind: "action",
+      keepOpen: true,
+      text: it ? [ it.content, areaName(it.area_id) ].filter(Boolean).join(" · ") : "Another action it brings",
+      action: it ? "Edit" : "+ Add an action",
+      run: () => clarifyOccasionItem(o, it, v)
+    })) : [], ...o ? [ seStateRow("Paused: no new actions arrive, and ones already on a day stay.") ] : [] ],
+    own: true,
+    submit: async (v, o) => {
+      const name = v.name.trim();
+      if (!name) return "The occasion needs a name.";
+      const res = await apiSend(o ? `/api/occasions/${o.id}` : "/api/occasions", o ? "PATCH" : "POST", {
+        name: name,
+        match_text: v.match.trim() || name,
+        ...o ? {
+          active: v.active
+        } : {}
+      });
+      const saved = await res.json();
+      if (!res.ok) return saved.error || "Could not save it.";
+      await occasionsChanged();
+      if (!o) seSheet.returnTo = () => openSeSheet("occasion", saved);
+      return null;
+    },
+    remove: async o => {
+      await apiSend(`/api/occasions/${o.id}`, "DELETE");
+      await occasionsChanged();
+    }
+  },
+  gcalevent: {
+    title: () => "New calendar event",
+    save: () => "Add to Google Calendar",
+    blank: () => ({
+      summary: "",
+      date: viewDay(),
+      start: "",
+      end: ""
+    }),
+    fields: () => [ {
+      key: "summary",
+      label: "What",
+      kind: "text"
+    }, {
+      key: "date",
+      label: "When",
+      kind: "date"
+    }, {
+      key: "start",
+      label: "From",
+      kind: "time",
+      half: true
+    }, {
+      key: "end",
+      label: "To",
+      kind: "time",
+      half: true,
+      hint: "Blank: one hour."
+    }, ...recentList("evtime").length ? [ {
+      key: "recent",
+      label: "Used lately",
+      kind: "picks",
+      options: recentList("evtime").slice(0, 4).map(t => {
+        const [start, end] = t.split("|");
+        return {
+          name: start + (end ? "–" + end : ""),
+          set: {
+            start: start,
+            end: end || ""
+          }
+        };
+      })
+    } ] : [] ],
+    own: true,
+    submit: async v => {
+      const summary = v.summary.trim();
+      if (!summary) return "The event needs a name.";
+      if (!v.date || !v.start) return "The event needs a date and a start time.";
+      const res = await apiSend("/api/gcal/events", "POST", {
+        summary: summary,
+        date: v.date,
+        start: v.start,
+        end: v.end || null
+      });
+      const created = await res.json();
+      if (!res.ok) return created.error || "Google refused the write.";
+      recentBump("evtime", `${v.start}|${v.end}`);
+      pushUndo(`added event "${summary}"`, async () => {
+        const r = await apiSend(`/api/gcal/events/${encodeURIComponent(created.event_id)}` + `?uid=${encodeURIComponent(created.uid)}`, "DELETE");
+        if (!r.ok) throw new Error("delete failed");
+        await reloadGcal();
+      });
+      await reloadGcal();
+      return null;
+    }
+  },
+  ask: {
+    title: ask => ask.title,
+    save: ask => ask.button,
+    load: () => ({
+      text: ""
+    }),
+    fields: (v, ask) => [ {
+      key: "text",
+      label: "Name",
+      kind: "text",
+      placeholder: ask.placeholder
+    } ],
+    own: true,
+    submit: async (v, ask) => {
+      if (!v.text.trim()) return "It needs a name.";
+      await ask.add(v.text.trim());
+      return null;
     }
   }
 };

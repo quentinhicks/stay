@@ -263,6 +263,7 @@ minutes, in one short plain sentence, two at the very most.
 - They decide what to do; you only make starting small. Take the step from what
   they typed. If that names no task, take it from the block running now and its
   tasks, then from the current to-do. Do not bring in a task from anywhere else.
+- When today names the place they are at now, the step must be one they can do there.
 - A gate has real money behind it. If one is due soon, the step gets them to it.
 - If today holds nothing to work from, the step is to write one line in the plan.
 - If they say the last step was too much, or they are still stuck, make it smaller:

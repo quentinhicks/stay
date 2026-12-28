@@ -6,6 +6,7 @@ import day_marks
 import qr_judge
 import storage
 from web import app, _YMD_RE
+from storage import Refused
 from routes.calendar import _date_range
 from routes.gates import (_remove_override_locked, _scan_local_hhmm, _schedule_label, _tag_payloads,
                           _window_moves_freely)
@@ -161,50 +162,46 @@ def _commitment_payload(node_id, ymd):
 def accountability_node_day(id):
     ymd = request.args.get('date') or date_cls.today().isoformat()
     if not _YMD_RE.match(ymd):
-        return jsonify({'error': 'date must be YYYY-MM-DD'}), 400
+        raise Refused('date must be YYYY-MM-DD')
     node = next((n for n in storage.qr_get_nodes() if n['id'] == id), None)
     if not node:
-        return jsonify({'error': 'no such gate'}), 404
+        raise Refused('no such gate', 404)
     return jsonify(_gate_day_payload(node, ymd))
 
 
 def _hours_node(id):
     node = next((n for n in storage.qr_get_nodes() if n['id'] == id), None)
     if not node:
-        return None, (jsonify({'error': 'no such gate'}), 404)
+        raise Refused('no such gate', 404)
     if not qr_judge.is_hours_gate(node):
-        return None, (jsonify({'error': 'not an hours gate'}), 400)
-    return node, None
+        raise Refused('not an hours gate')
+    return node
 
 
 @app.route('/api/accountability/nodes/<int:id>/hours', methods=['GET'])
 def accountability_node_hours(id):
-    node, err = _hours_node(id)
-    if err:
-        return err
+    node = _hours_node(id)
     ymd = request.args.get('date') or date_cls.today().isoformat()
     if not _YMD_RE.match(ymd):
-        return jsonify({'error': 'date must be YYYY-MM-DD'}), 400
+        raise Refused('date must be YYYY-MM-DD')
     return jsonify(_hours_day_payload(node, ymd))
 
 
 @app.route('/api/accountability/nodes/<int:id>/hours', methods=['PUT'])
 def put_accountability_node_hours(id):
-    node, err = _hours_node(id)
-    if err:
-        return err
+    node = _hours_node(id)
     data = request.get_json(force=True) or {}
     ymd = (data.get('date') or '').strip()
     if not _YMD_RE.match(ymd):
-        return jsonify({'error': 'date must be YYYY-MM-DD'}), 400
+        raise Refused('date must be YYYY-MM-DD')
     try:
         minutes = int(data.get('minutes'))
     except (TypeError, ValueError):
-        return jsonify({'error': 'minutes must be a whole number'}), 400
+        raise Refused('minutes must be a whole number')
     if minutes < 0 or minutes > 1440:
-        return jsonify({'error': 'minutes must be between 0 and 1440'}), 400
+        raise Refused('minutes must be between 0 and 1440')
     if storage.qr_judgment_exists(id, ymd):
-        return jsonify({'error': 'that day is already judged'}), 409
+        raise Refused('that day is already judged', 409)
     start, end, offset = qr_judge.resolve_window(node, ymd)
     close = qr_judge._local_dt(qr_judge.close_date_of(ymd, offset), end)
     if datetime.now() > close:
@@ -229,7 +226,7 @@ def _hours_day_payload(node, ymd):
 def gates_day():
     ymd = request.args.get('date') or date_cls.today().isoformat()
     if not _YMD_RE.match(ymd):
-        return jsonify({'error': 'date must be YYYY-MM-DD'}), 400
+        raise Refused('date must be YYYY-MM-DD')
     storage.qr_apply_due_pending_changes(datetime.now().isoformat())
     now = datetime.now()
     with storage.read_scope():
@@ -241,7 +238,7 @@ def gates_day():
 def gates_days():
     dates = _date_range(request.args.get('from'), request.args.get('to'))
     if dates is None:
-        return jsonify({'error': 'from and to are YYYY-MM-DD, in order'}), 400
+        raise Refused('from and to are YYYY-MM-DD, in order')
     storage.qr_apply_due_pending_changes(datetime.now().isoformat())
     now = datetime.now()
     with storage.read_scope():
@@ -257,7 +254,7 @@ def gates_ledger():
     from_date = request.args.get('from') or (date_cls.fromisoformat(to_date)
                                              - timedelta(days=29)).isoformat()
     if not (_YMD_RE.match(from_date) and _YMD_RE.match(to_date)) or from_date > to_date:
-        return jsonify({'error': 'from and to must be YYYY-MM-DD, in order'}), 400
+        raise Refused('from and to must be YYYY-MM-DD, in order')
     labels = {n['id']: n['label'] for n in storage.qr_get_nodes()}
     rows = []
     for r in storage.qr_ledger_between(from_date, to_date):
@@ -272,6 +269,6 @@ def accountability_outcomes():
     from_date = request.args.get('from', '')
     to_date = request.args.get('to', '')
     if not (_YMD_RE.match(from_date) and _YMD_RE.match(to_date)) or from_date > to_date:
-        return jsonify({'error': 'from and to required (YYYY-MM-DD)'}), 400
+        raise Refused('from and to required (YYYY-MM-DD)')
     with storage.read_scope():
         return jsonify(qr_judge.outcomes(from_date, to_date))

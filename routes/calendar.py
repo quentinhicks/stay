@@ -4,6 +4,7 @@ from flask import jsonify, request
 
 import storage
 from web import app, _YMD_RE
+from storage import Refused
 
 
 @app.route('/api/engage/placements')
@@ -21,7 +22,7 @@ def get_calendar_tasks_route():
     frm = request.args.get('from')
     to = request.args.get('to')
     if not frm or not to:
-        return jsonify({'error': 'from and to are required'}), 400
+        raise Refused('from and to are required')
     return jsonify(storage.get_placed_tasks(frm, to))
 
 
@@ -60,7 +61,7 @@ def _date_range(frm, to):
 def get_calendar_days_route():
     dates = _date_range(request.args.get('from'), request.args.get('to'))
     if dates is None:
-        return jsonify({'error': 'from and to are YYYY-MM-DD, in order'}), 400
+        raise Refused('from and to are YYYY-MM-DD, in order')
     out = {}
     for d in dates:
         plan = storage.get_day_plan(d)
@@ -69,9 +70,3 @@ def get_calendar_days_route():
         if plan['body'].strip():
             out[d]['beneath'] = storage.block_segments_for(d, plan=False)
     return jsonify(out)
-
-
-@app.route('/api/engage/day')
-def get_engage_day_route():
-    storage.mint_occasions(date_cls.today().isoformat())
-    return jsonify(storage.get_engage_day())

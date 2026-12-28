@@ -121,7 +121,7 @@ async function refReviewToggle() {
     must: shelves.filter(k => refShelfSize(k) > REF_SHELF)
   }, refUpcoming(null, []));
   const inbox = await apiGet("/api/inbox", []);
-  if (inbox.some(i => itemOnDevice(i, currentDevice()))) await openClarify();
+  if (inbox.length) await openClarify();
 }
 
 function refReviewNext() {
@@ -214,11 +214,10 @@ function refDirHtml(pid, onId, pathId) {
 
 function refCreate(kind, pid) {
   const where = pid ? (refView.lists.find(l => l.id === pid) || {}).name : null;
-  openEntrySheet({
+  openSeSheet("ask", {
     title: `New ${REF_KIND_WORD[kind]}${where ? ` in ${where}` : ""}`,
     placeholder: `Name the ${REF_KIND_WORD[kind]}…`,
     button: "Create",
-    closeOnAdd: true,
     add: async name => {
       const res = await apiSend("/api/ref/lists", "POST", {
         name: name,
@@ -403,11 +402,10 @@ function refGroup(ids) {
   };
   const home = document.querySelector('#ref-body .ref-shelf[data-ref-dir=""]');
   if (!home) {
-    openEntrySheet({
+    openSeSheet("ask", {
       title: `Group ${refNamed(ids)}`,
       placeholder: "Name the directory…",
       button: "Group",
-      closeOnAdd: true,
       add: make
     });
     return;
@@ -593,8 +591,9 @@ function refPaneHtml(open) {
     return `<div class="ref-pane"><div class="ref-doc-head"><div\n      class="ref-doc-title" title="Double-click to rename">${escHtml(open.name)}</div>\n      <label class="ref-photo" title="Add photos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"\n        stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5"\n        width="18" height="15" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 15.5-5-5-9 9"/></svg><input\n        type="file" accept="image/*,.heic,.heif" multiple data-md-photo aria-label="Add photos"></label></div>\n      ${mdDocHtml(open.body, `data-ref-doc="${open.id}"`)}</div>`;
   }
   const items = [ ...open.items ].sort(todoOrder);
-  const currentId = todoCurrentId(items);
-  return `<div class="ref-pane"><div class="ref-pane-head"><span class="ref-pane-name">${escHtml(open.name)}</span>\n      <span class="count">${items.length}</span></div>\n    <div class="ref-list">${items.map(i => `\n      <div class="ref-row ref-item${i.started_at ? " eg-inprog" : ""}${i.id === currentId ? " eg-current" : ""}" data-item="${i.id}">\n        ${egRowControl(i, i.started_at, todoBoxTitle(i, i.id === currentId))}\n        <span class="ref-text">${refItemHtml(i.content)}</span>\n        ${dueChip(i, "eg-tag")}\n        ${refReviewing() ? `<span class="count ref-age" title="In the app since ${escHtml((i.captured_at || "").slice(0, 10))}">${refAge(i)}</span>` : ""}\n        <button class="ref-proj${i.started_project_id ? " ref-proj-on" : ""}" title="${i.started_project_id ? "Open its project" : "Start a project"}"><svg width="14" height="14" viewBox="0 0 24 24"\n          fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path\n          d="M5 12h14M13 6l6 6-6 6"/></svg></button>\n      </div>`).join("")}</div>\n    ${refReviewing() ? "" : addZoneHtml(`Add to ${open.name}`, '<span class="eg-check eg-check-ghost"></span>')}</div>`;
+  const sentTo = i => i.sent_to || (i.started_project_id ? "projects" : "");
+  const currentId = todoCurrentId(items.filter(i => !i.sent_to));
+  return `<div class="ref-pane"><div class="ref-pane-head"><span class="ref-pane-name">${escHtml(open.name)}</span>\n      <span class="count">${items.length}</span></div>\n    <div class="ref-list">${items.map(i => `\n      <div class="ref-row ref-item${i.started_at ? " eg-inprog" : ""}${i.id === currentId ? " eg-current" : ""}" data-item="${i.id}">\n        ${egRowControl(i, i.started_at, todoBoxTitle(i, i.id === currentId))}\n        <span class="ref-text">${refItemHtml(i.content)}</span>\n        ${sentTo(i) ? `<span class="count ref-sent">Sent to ${escHtml(sentTo(i))}</span>` : ""}\n        ${dueChip(i, "eg-tag")}\n        ${refReviewing() ? `<span class="count ref-age" title="In the app since ${escHtml((i.captured_at || "").slice(0, 10))}">${refAge(i)}</span>` : ""}\n        <button class="ref-proj${i.started_project_id ? " ref-proj-on" : i.sent_to ? " ref-proj-none" : ""}" title="${i.started_project_id ? "Open its project" : "Start a project"}"><svg width="14" height="14" viewBox="0 0 24 24"\n          fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path\n          d="M5 12h14M13 6l6 6-6 6"/></svg></button>\n      </div>`).join("")}</div>\n    ${refReviewing() ? "" : addZoneHtml(`Add to ${open.name}`, '<span class="eg-check eg-check-ghost"></span>')}</div>`;
 }
 
 function wireRefPane(scope, open) {
@@ -683,12 +682,12 @@ function wireRefPane(scope, open) {
           if (item()) openClarifyForItem(item(), refreshRef);
         },
         rename: () => rename(todoRowNow(row))
-      }), {
+      }), ...item() && item().sent_to && !item().started_project_id ? [] : [ {
         label: item() && item().started_project_id ? "Open its project" : "Start a project",
         run: () => {
           if (item()) refItemProject(item());
         }
-      } ]);
+      } ] ]);
     });
     row.swipeVerbs = () => acts.swipe(id, canReenter());
     row.querySelector(".ref-proj").addEventListener("click", e => {

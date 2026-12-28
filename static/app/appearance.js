@@ -5,13 +5,9 @@ document.addEventListener("privacychange", () => paintPrivacyEye());
 function paintPrivacyEye() {
   const eg = document.getElementById("eg-panel-btn");
   if (!eg) return;
-  eg.innerHTML = panelEyeSvg(privacyOn());
-  eg.title = privacyEyeTitle();
+  eg.innerHTML = eyeSvg(privacyOn());
+  eg.title = `${privacyOn() ? "Privacy mode — on" : "Privacy mode"} (Ctrl+Alt+P)`;
   eg.classList.toggle("eg-priv-on", privacyOn());
-}
-
-function privacyEyeTitle() {
-  return `${privacyOn() ? "Privacy mode — on" : "Privacy mode"} (Ctrl+Alt+P)` + ` · right-click or long-press for ${window.pywebview ? "the NOW panel" : "NOW"}`;
 }
 
 async function togglePrivacy() {
@@ -41,28 +37,8 @@ function initThemeToggle() {
   });
 }
 
-function panelEyeSvg(hidden) {
+function eyeSvg(hidden) {
   return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"\n    stroke="currentColor" stroke-width="2">${hidden ? `\n    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>\n    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>\n    <line x1="1" y1="1" x2="23" y2="23"/>` : `\n    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>`}\n  </svg>`;
-}
-
-function paintPanelToggle(hidden) {
-  const label = document.getElementById("panel-toggle-label");
-  if (!label) return;
-  label.textContent = hidden ? "Panel off" : "Panel";
-  document.getElementById("panel-icon-on").classList.toggle("hidden", hidden);
-  document.getElementById("panel-icon-off").classList.toggle("hidden", !hidden);
-}
-
-async function togglePanel() {
-  let hidden;
-  if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_panel) {
-    hidden = await window.pywebview.api.toggle_panel();
-  } else {
-    const res = await apiSend("/api/panel/toggle", "POST").then(r => r.json());
-    hidden = res.hidden;
-  }
-  state.settings.panel_hidden = hidden ? "1" : "0";
-  paintPanelToggle(hidden);
 }
 
 function currentTimezone() {
@@ -91,8 +67,7 @@ async function initTimezone() {
   });
 }
 
-function initPanelToggle() {
-  document.getElementById("panel-toggle").addEventListener("click", togglePanel);
+function initNoticeToggle() {
   document.getElementById("notice-toggle").addEventListener("click", async () => {
     const res = await apiSendData("/api/settings", "PATCH", {
       block_notice: state.settings.block_notice === "0" ? "1" : "0"

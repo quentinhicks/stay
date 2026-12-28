@@ -1,21 +1,17 @@
 import json
 
-from .base import get_conn, _memo
+from .base import db, get_conn, read, read_one, write, _memo
 from .gates import apply_due_tag_pendings, _SCAN_COLS
 
 
 def qr_get_commitment(node_id, date):
-    conn = get_conn()
-    row = conn.execute('SELECT * FROM qr_commitment WHERE node_id = ? AND date = ?',
-                       (node_id, date)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return read_one('SELECT * FROM qr_commitment WHERE node_id = ? AND date = ?',
+                    (node_id, date))
 
 
 def qr_put_commitment(node_id, date, window, terms, staked_cents, checked_at, price=None):
     ws, we, off = window
-    conn = get_conn()
-    conn.execute(
+    write(
         '''INSERT INTO qr_commitment
              (node_id, date, window_start, window_end, offset_days, terms,
               staked_cents, checked_at, price)
@@ -27,77 +23,63 @@ def qr_put_commitment(node_id, date, window, terms, staked_cents, checked_at, pr
              price = excluded.price
            WHERE qr_commitment.sealed_at IS NULL''',
         (node_id, date, ws, we, int(off or 0), terms, staked_cents, checked_at, price))
-    conn.commit()
-    conn.close()
 
 
 def qr_seal_commitment(node_id, date, sealed_at, staked_cents):
-    conn = get_conn()
-    conn.execute(
+    write(
         '''UPDATE qr_commitment SET sealed_at = ?, staked_cents = ?
            WHERE node_id = ? AND date = ? AND sealed_at IS NULL''',
         (sealed_at, staked_cents, node_id, date))
-    conn.commit()
-    conn.close()
 
 
 def qr_drop_commitment(node_id, date):
-    conn = get_conn()
-    conn.execute('DELETE FROM qr_commitment WHERE node_id = ? AND date = ? '
-                 'AND sealed_at IS NULL', (node_id, date))
-    conn.commit()
-    conn.close()
+    write('DELETE FROM qr_commitment WHERE node_id = ? AND date = ? '
+          'AND sealed_at IS NULL', (node_id, date))
 
 
 def qr_sealed_window(node_id, date):
-    def read():
-        conn = get_conn()
-        row = conn.execute(
-            '''SELECT window_start, window_end, offset_days FROM qr_commitment
-               WHERE node_id = ? AND date = ? AND sealed_at IS NOT NULL''',
-            (node_id, date)).fetchone()
-        conn.close()
+    def ask():
+        with db() as conn:
+            row = conn.execute(
+                '''SELECT window_start, window_end, offset_days FROM qr_commitment
+                   WHERE node_id = ? AND date = ? AND sealed_at IS NOT NULL''',
+                (node_id, date)).fetchone()
         return (row['window_start'], row['window_end'], row['offset_days'] or 0) if row else None
-    return _memo(('qr_sealed', node_id, date), read)
+    return _memo(('qr_sealed', node_id, date), ask)
 
 
 def qr_commitments_between(from_date, to_date):
-    conn = get_conn()
-    rows = conn.execute(
+    return read(
         '''SELECT node_id, date, window_start, window_end, offset_days,
                   staked_cents, checked_at, sealed_at, price, terms
            FROM qr_commitment WHERE date >= ? AND date <= ?
-           ORDER BY date, node_id''', (from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+           ORDER BY date, node_id''', (from_date, to_date))
 
 
 def qr_judgment_exists(node_id, date):
-    conn = get_conn()
-    row = conn.execute('SELECT 1 FROM qr_charge_log WHERE node_id = ? AND date = ?',
-                       (node_id, date)).fetchone()
-    conn.close()
-    return row is not None
+    with db() as conn:
+        row = conn.execute('SELECT 1 FROM qr_charge_log WHERE node_id = ? AND date = ?',
+                           (node_id, date)).fetchone()
+        return row is not None
 
 
 def qr_ensure_charge_columns():
-    conn = get_conn()
-    for table, col, decl in (('qr_charge_log', 'charge_id', 'TEXT'),
-                             ('qr_charge_log', 'window_start', 'TEXT'),
-                             ('qr_charge_log', 'window_end', 'TEXT'),
-                             ('qr_charge_log', 'offset_days', 'INTEGER'),
-                             ('qr_charge_log', 'credit_pct', 'INTEGER'),
-                             ('qr_charge_log', 'req_minutes', 'INTEGER'),
-                             ('qr_charge_log', 'minutes_logged', 'INTEGER'),
-                             ('qr_charge_log', 'bucket_after_minutes', 'INTEGER'),
-                             ('qr_node', 'charge_cents', 'INTEGER'),
-                             ('qr_node', 'target_minutes', 'INTEGER')):
-        try:
-            conn.execute(f'SELECT {col} FROM {table} LIMIT 1')
-        except Exception:
-            conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')
-            conn.commit()
-    conn.close()
+    with db() as conn:
+        for table, col, decl in (('qr_charge_log', 'charge_id', 'TEXT'),
+                                 ('qr_charge_log', 'window_start', 'TEXT'),
+                                 ('qr_charge_log', 'window_end', 'TEXT'),
+                                 ('qr_charge_log', 'offset_days', 'INTEGER'),
+                                 ('qr_charge_log', 'credit_pct', 'INTEGER'),
+                                 ('qr_charge_log', 'req_minutes', 'INTEGER'),
+                                 ('qr_charge_log', 'minutes_logged', 'INTEGER'),
+                                 ('qr_charge_log', 'bucket_after_minutes', 'INTEGER'),
+                                 ('qr_node', 'charge_cents', 'INTEGER'),
+                                 ('qr_node', 'target_minutes', 'INTEGER')):
+            try:
+                conn.execute(f'SELECT {col} FROM {table} LIMIT 1')
+            except Exception:
+                conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')
+                conn.commit()
 
 
 def qr_reserve_judgment(node_id, date, failure_reason, charge_status, amount_cents=None,
@@ -105,62 +87,53 @@ def qr_reserve_judgment(node_id, date, failure_reason, charge_status, amount_cen
     qr_ensure_charge_columns()
     ws, we, off = window or (None, None, None)
     req, logged, bucket = hours or (None, None, None)
-    conn = get_conn()
-    cur = conn.execute(
-        '''INSERT OR IGNORE INTO qr_charge_log
-             (node_id, date, failure_reason, charge_status, amount_cents,
-              window_start, window_end, offset_days, credit_pct,
-              req_minutes, minutes_logged, bucket_after_minutes)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
-        (node_id, date, failure_reason, charge_status, amount_cents, ws, we, off,
-         credit_pct, req, logged, bucket))
-    conn.commit()
-    won = cur.rowcount > 0
-    conn.close()
-    return won
+    with db() as conn:
+        cur = conn.execute(
+            '''INSERT OR IGNORE INTO qr_charge_log
+                 (node_id, date, failure_reason, charge_status, amount_cents,
+                  window_start, window_end, offset_days, credit_pct,
+                  req_minutes, minutes_logged, bucket_after_minutes)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (node_id, date, failure_reason, charge_status, amount_cents, ws, we, off,
+             credit_pct, req, logged, bucket))
+        return cur.rowcount > 0
 
 
 def qr_last_judged_date(node_id):
-    conn = get_conn()
-    row = conn.execute(
-        'SELECT MAX(date) d FROM qr_charge_log WHERE node_id = ?',
-        (node_id,)).fetchone()
-    conn.close()
-    return row['d'] if row and row['d'] else None
+    with db() as conn:
+        row = conn.execute(
+            'SELECT MAX(date) d FROM qr_charge_log WHERE node_id = ?',
+            (node_id,)).fetchone()
+        return row['d'] if row and row['d'] else None
 
 
 def study_entry_minutes(node_id, ymd):
     qr_ensure_charge_columns()
-    conn = get_conn()
-    row = conn.execute(
-        'SELECT minutes FROM study_entry WHERE node_id = ? AND date = ?',
-        (node_id, ymd)).fetchone()
-    conn.close()
-    return int(row['minutes']) if row else 0
+    with db() as conn:
+        row = conn.execute(
+            'SELECT minutes FROM study_entry WHERE node_id = ? AND date = ?',
+            (node_id, ymd)).fetchone()
+        return int(row['minutes']) if row else 0
 
 
 def put_study_entry(node_id, ymd, minutes):
-    conn = get_conn()
-    conn.execute(
+    write(
         '''INSERT INTO study_entry (node_id, date, minutes) VALUES (?,?,?)
            ON CONFLICT(node_id, date) DO UPDATE
              SET minutes = excluded.minutes,
                  entered_at = datetime('now','localtime')''',
         (node_id, ymd, int(minutes)))
-    conn.commit()
-    conn.close()
 
 
 def qr_bucket_before(node_id, ymd):
     qr_ensure_charge_columns()
-    conn = get_conn()
-    row = conn.execute(
-        '''SELECT bucket_after_minutes b FROM qr_charge_log
-           WHERE node_id = ? AND date < ? AND bucket_after_minutes IS NOT NULL
-           ORDER BY date DESC LIMIT 1''',
-        (node_id, ymd)).fetchone()
-    conn.close()
-    return int(row['b']) if row else 0
+    with db() as conn:
+        row = conn.execute(
+            '''SELECT bucket_after_minutes b FROM qr_charge_log
+               WHERE node_id = ? AND date < ? AND bucket_after_minutes IS NOT NULL
+               ORDER BY date DESC LIMIT 1''',
+            (node_id, ymd)).fetchone()
+        return int(row['b']) if row else 0
 
 
 MONEY_STATES = ('charging', 'succeeded', 'unknown')
@@ -244,99 +217,82 @@ def _gate_charge_mirror(conn, row, state, charge_id=None, cents=None, met=False)
 def gate_charge_open(kind, gate_id, date, label, strict, reason, evidence, staked,
                      amount_cents, price, opened_at, until):
     ''
-    conn = get_conn()
-    cur = conn.execute(
-        '''INSERT OR IGNORE INTO gate_charge
-             (kind, gate_id, date, label, strict, reason, evidence, staked, amount_cents,
-              price, state, opened_at, until)
-           VALUES (?,?,?,?,?,?,?,?,?,?,'held',?,?)''',
-        (kind, gate_id, date, label, 1 if strict else 0, reason, json.dumps(evidence),
-         1 if staked else 0, amount_cents, json.dumps(price), opened_at, until))
-    conn.commit()
-    won = cur.rowcount > 0
-    conn.close()
-    return won
+    with db() as conn:
+        cur = conn.execute(
+            '''INSERT OR IGNORE INTO gate_charge
+                 (kind, gate_id, date, label, strict, reason, evidence, staked, amount_cents,
+                  price, state, opened_at, until)
+               VALUES (?,?,?,?,?,?,?,?,?,?,'held',?,?)''',
+            (kind, gate_id, date, label, 1 if strict else 0, reason, json.dumps(evidence),
+             1 if staked else 0, amount_cents, json.dumps(price), opened_at, until))
+        return cur.rowcount > 0
 
 
 def gate_charge_get(id):
-    conn = get_conn()
-    row = conn.execute('SELECT * FROM gate_charge WHERE id = ?', (id,)).fetchone()
-    conn.close()
-    return _gate_charge_row(row)
+    with db() as conn:
+        row = conn.execute('SELECT * FROM gate_charge WHERE id = ?', (id,)).fetchone()
+        return _gate_charge_row(row)
 
 
 def gate_charge_for(kind, gate_id, date):
-    conn = get_conn()
-    row = conn.execute('SELECT * FROM gate_charge WHERE kind = ? AND gate_id = ? AND date = ?',
-                       (kind, gate_id, date)).fetchone()
-    conn.close()
-    return _gate_charge_row(row)
+    with db() as conn:
+        row = conn.execute('SELECT * FROM gate_charge WHERE kind = ? AND gate_id = ? AND date = ?',
+                           (kind, gate_id, date)).fetchone()
+        return _gate_charge_row(row)
 
 
 def gate_charges_in(states):
-    conn = get_conn()
-    rows = conn.execute('SELECT * FROM gate_charge WHERE state IN (%s) ORDER BY id'
-                        % ','.join('?' * len(states)), tuple(states)).fetchall()
-    conn.close()
-    return [_gate_charge_row(r) for r in rows]
+    with db() as conn:
+        rows = conn.execute('SELECT * FROM gate_charge WHERE state IN (%s) ORDER BY id'
+                            % ','.join('?' * len(states)), tuple(states)).fetchall()
+        return [_gate_charge_row(r) for r in rows]
 
 
 def gate_charges_since(opened_at):
-    conn = get_conn()
-    rows = conn.execute('SELECT * FROM gate_charge WHERE opened_at >= ? ORDER BY id DESC',
-                        (opened_at,)).fetchall()
-    conn.close()
-    return [_gate_charge_row(r) for r in rows]
+    with db() as conn:
+        rows = conn.execute('SELECT * FROM gate_charge WHERE opened_at >= ? ORDER BY id DESC',
+                            (opened_at,)).fetchall()
+        return [_gate_charge_row(r) for r in rows]
 
 
 def gate_charge_dispute(id, why, photos, at, until=None):
     ''
-    conn = get_conn()
-    state = 'excused' if until is None else 'disputed'
-    cur = conn.execute(
-        '''UPDATE gate_charge SET state = ?, dispute = ?, dispute_photos = ?, disputed_at = ?,
-             until = COALESCE(?, until), closed_at = CASE WHEN ? = 'excused' THEN ? END
-           WHERE id = ? AND state = 'held' AND until > ?''',
-        (state, why, json.dumps(photos), at, until, state, at, id, at))
-    won = cur.rowcount > 0
-    if won:
-        _gate_charge_mirror(conn, conn.execute('SELECT * FROM gate_charge WHERE id = ?',
-                                               (id,)).fetchone(), state)
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        state = 'excused' if until is None else 'disputed'
+        cur = conn.execute(
+            '''UPDATE gate_charge SET state = ?, dispute = ?, dispute_photos = ?, disputed_at = ?,
+                 until = COALESCE(?, until), closed_at = CASE WHEN ? = 'excused' THEN ? END
+               WHERE id = ? AND state = 'held' AND until > ?''',
+            (state, why, json.dumps(photos), at, until, state, at, id, at))
+        won = cur.rowcount > 0
+        if won:
+            _gate_charge_mirror(conn, conn.execute('SELECT * FROM gate_charge WHERE id = ?',
+                                                   (id,)).fetchone(), state)
     return won
 
 
 def gate_charge_review(id, verdict, reason, by, at):
-    conn = get_conn()
-    cur = conn.execute("UPDATE gate_charge SET review = ?, review_reason = ?, review_by = ?, "
-                       "reviewed_at = ? WHERE id = ? AND state = 'disputed' AND review IS NULL",
-                       (verdict, reason, by, at, id))
-    conn.commit()
-    won = cur.rowcount > 0
-    conn.close()
-    return won
+    with db() as conn:
+        cur = conn.execute("UPDATE gate_charge SET review = ?, review_reason = ?, review_by = ?, "
+                           "reviewed_at = ? WHERE id = ? AND state = 'disputed' AND review IS NULL",
+                           (verdict, reason, by, at, id))
+        return cur.rowcount > 0
 
 
 def gate_charge_extend(id, until):
-    conn = get_conn()
-    conn.execute("UPDATE gate_charge SET until = MAX(until, ?) WHERE id = ? AND state = 'held'",
-                 (until, id))
-    conn.commit()
-    conn.close()
+    write("UPDATE gate_charge SET until = MAX(until, ?) WHERE id = ? AND state = 'held'",
+          (until, id))
 
 
 def gate_charge_close(id, state, at, met=False):
     ''
-    conn = get_conn()
-    cur = conn.execute("UPDATE gate_charge SET state = ?, closed_at = ? "
-                       "WHERE id = ? AND state IN ('held', 'disputed')", (state, at, id))
-    won = cur.rowcount > 0
-    if won:
-        _gate_charge_mirror(conn, conn.execute('SELECT * FROM gate_charge WHERE id = ?',
-                                               (id,)).fetchone(), state, met=met)
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        cur = conn.execute("UPDATE gate_charge SET state = ?, closed_at = ? "
+                           "WHERE id = ? AND state IN ('held', 'disputed')", (state, at, id))
+        won = cur.rowcount > 0
+        if won:
+            _gate_charge_mirror(conn, conn.execute('SELECT * FROM gate_charge WHERE id = ?',
+                                                   (id,)).fetchone(), state, met=met)
     return won
 
 
@@ -361,23 +317,18 @@ def gate_charge_claim(id, cap_cents, billed_cents, at, since):
 
 
 def gate_charge_sent(id, state, charge_id, at):
-    conn = get_conn()
-    cur = conn.execute("UPDATE gate_charge SET state = ?, charge_id = ?, closed_at = ? "
-                       "WHERE id = ? AND state = 'charging'", (state, charge_id, at, id))
-    if cur.rowcount:
-        row = conn.execute('SELECT * FROM gate_charge WHERE id = ?', (id,)).fetchone()
-        _gate_charge_mirror(conn, row, state, charge_id,
-                            row['amount_cents'] if state in MONEY_STATES else None)
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        cur = conn.execute("UPDATE gate_charge SET state = ?, charge_id = ?, closed_at = ? "
+                           "WHERE id = ? AND state = 'charging'", (state, charge_id, at, id))
+        if cur.rowcount:
+            row = conn.execute('SELECT * FROM gate_charge WHERE id = ?', (id,)).fetchone()
+            _gate_charge_mirror(conn, row, state, charge_id,
+                                row['amount_cents'] if state in MONEY_STATES else None)
 
 
 def gate_charge_noticed(id, token):
-    conn = get_conn()
-    conn.execute("UPDATE gate_charge SET noticed = noticed || ? || ' ' "
-                 "WHERE id = ? AND instr(' ' || noticed, ' ' || ? || ' ') = 0", (token, id, token))
-    conn.commit()
-    conn.close()
+    write("UPDATE gate_charge SET noticed = noticed || ? || ' ' "
+          "WHERE id = ? AND instr(' ' || noticed, ' ' || ? || ' ') = 0", (token, id, token))
 
 
 def _gate_spent(conn, since):
@@ -398,43 +349,35 @@ def _gate_spent(conn, since):
 
 
 def gate_spent_cents(since):
-    conn = get_conn()
-    n = _gate_spent(conn, since)
-    conn.close()
-    return n
+    with db() as conn:
+        return _gate_spent(conn, since)
 
 
 def service_gap_add(service, down_at, up_at):
-    conn = get_conn()
-    conn.execute('INSERT OR IGNORE INTO service_gap (service, down_at, up_at) VALUES (?,?,?)',
-                 (service, down_at, up_at))
-    conn.commit()
-    conn.close()
+    write('INSERT OR IGNORE INTO service_gap (service, down_at, up_at) VALUES (?,?,?)',
+          (service, down_at, up_at))
 
 
 def service_gaps(service, from_at, to_at):
-    conn = get_conn()
-    rows = conn.execute('SELECT down_at, up_at FROM service_gap WHERE service = ? '
-                        'AND down_at < ? AND up_at > ?', (service, to_at, from_at)).fetchall()
-    conn.close()
-    return [(r['down_at'], r['up_at']) for r in rows]
+    with db() as conn:
+        rows = conn.execute('SELECT down_at, up_at FROM service_gap WHERE service = ? '
+                            'AND down_at < ? AND up_at > ?', (service, to_at, from_at)).fetchall()
+        return [(r['down_at'], r['up_at']) for r in rows]
 
 
 def gate_miss_streak():
-    conn = get_conn()
-    since = conn.execute("SELECT value FROM setting WHERE key = 'gate_streak_since'").fetchone()
-    if not since:
-        conn.close()
-        return 0
-    rows = conn.execute(
-        '''SELECT created_at AS at, 0 AS src, id, failure_reason FROM qr_charge_log
-           WHERE created_at >= ? AND charge_status NOT IN ('n/a', 'excused', 'unsure', 'held', 'disputed')
-           UNION ALL
-           SELECT judged_at, 1, id, failure_reason FROM plan_gate
-           WHERE judged_at >= ? AND charge_status NOT IN ('n/a', 'excused', 'unsure', 'held', 'disputed')
-           ORDER BY at DESC, src DESC, id DESC''',
-        (since[0], since[0])).fetchall()
-    conn.close()
+    with db() as conn:
+        since = conn.execute("SELECT value FROM setting WHERE key = 'gate_streak_since'").fetchone()
+        if not since:
+            return 0
+        rows = conn.execute(
+            '''SELECT created_at AS at, 0 AS src, id, failure_reason FROM qr_charge_log
+               WHERE created_at >= ? AND charge_status NOT IN ('n/a', 'excused', 'unsure', 'held', 'disputed')
+               UNION ALL
+               SELECT judged_at, 1, id, failure_reason FROM plan_gate
+               WHERE judged_at >= ? AND charge_status NOT IN ('n/a', 'excused', 'unsure', 'held', 'disputed')
+               ORDER BY at DESC, src DESC, id DESC''',
+            (since[0], since[0])).fetchall()
     n = 0
     for r in rows:
         if r['failure_reason'] is None:
@@ -444,67 +387,48 @@ def gate_miss_streak():
 
 
 def qr_charge_rows_between(from_date, to_date):
-    conn = get_conn()
-    rows = conn.execute(
+    return read(
         '''SELECT node_id, date, failure_reason, charge_status, amount_cents, charge_id,
                   credit_pct
            FROM qr_charge_log WHERE date >= ? AND date <= ?
              AND failure_reason IS NOT NULL AND charge_status NOT IN ('excused', 'unsure')
            ORDER BY date DESC, node_id''',
-        (from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+        (from_date, to_date))
 
 
 def qr_ledger_between(from_date, to_date):
     qr_ensure_charge_columns()
-    conn = get_conn()
-    rows = conn.execute(
+    return read(
         '''SELECT * FROM qr_charge_log WHERE date >= ? AND date <= ?
            ORDER BY date DESC, node_id''',
-        (from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+        (from_date, to_date))
 
 
 def qr_judged_rows_for_node(node_id, from_date, to_date):
     qr_ensure_charge_columns()
-    conn = get_conn()
-    rows = conn.execute(
+    return read(
         """SELECT date, failure_reason, charge_status, amount_cents, credit_pct
            FROM qr_charge_log
            WHERE node_id = ? AND date >= ? AND date <= ?
            ORDER BY date""",
-        (node_id, from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+        (node_id, from_date, to_date))
 
 
 def qr_judgments_between(from_date, to_date):
     qr_ensure_charge_columns()
-    conn = get_conn()
-    rows = conn.execute(
+    return read(
         '''SELECT node_id, date, failure_reason, charge_status, credit_pct
            FROM qr_charge_log WHERE date >= ? AND date <= ?''',
-        (from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+        (from_date, to_date))
 
 
 def qr_overrides_between(from_date, to_date):
-    conn = get_conn()
-    rows = conn.execute(
-        'SELECT * FROM qr_override WHERE date >= ? AND date <= ?',
-        (from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    return read('SELECT * FROM qr_override WHERE date >= ? AND date <= ?', (from_date, to_date))
 
 
 def qr_scans_between(from_iso, to_iso):
-    conn = get_conn()
-    apply_due_tag_pendings(conn)
-    rows = conn.execute(
-        'SELECT ' + _SCAN_COLS + '''
-           WHERE s.scanned_at >= ? AND s.scanned_at <= ?''', (from_iso, to_iso)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    with db() as conn:
+        apply_due_tag_pendings(conn)
+        return [dict(r) for r in conn.execute(
+            'SELECT ' + _SCAN_COLS + '''
+                                 WHERE s.scanned_at >= ? AND s.scanned_at <= ?''', (from_iso, to_iso))]

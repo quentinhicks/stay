@@ -13,8 +13,6 @@
   #app { padding-right: var(--dock-open, 0px); }
   .m-overlay, #map-overlay, #modal-overlay { right: var(--dock-open, 0px); }
 
-  #engage-body .eg-rt-pop { left: calc(var(--view-w) / 2 + var(--eg-measure) / 2 + 12px); }
-
   
   .dock-panel {
     left: auto !important;
@@ -57,7 +55,7 @@
 }
 
 
-.cl-label, .cl-eyebrow, .se-flabel, .gp-label {
+.cl-label, .cl-eyebrow, .se-flabel {
   font: 600 11px var(--font-ui);
   letter-spacing: 0.06em;
 }
@@ -66,15 +64,6 @@
 .cl-item { padding-top: 14px; padding-bottom: 18px; }
 .cl-sec { padding-top: 6px; }
 #gate-pop, #event-pop { font-size: 14px; }
-
-
-.gates-frame {
-  display: block;
-  width: 100%;
-  min-height: 480px;
-  border: none;
-  background: var(--surface-mid);
-}
 
 
 @media (min-width: 900px) {
@@ -115,7 +104,6 @@
   #be-index .be-nav-row:hover { color: var(--text-primary); }
   #be-index .be-nav-row[aria-current] { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
   #be-index .be-nav-value, #be-index .be-chev { display: none; }
-  #today-body, #tracking-body { padding: 0 20px 24px; }
   
   #block-editor-modal.be-sheet-open #be-index,
   #block-editor-modal.be-sheet-open #be-panes { pointer-events: auto; }

@@ -245,12 +245,12 @@ function initCalWeek() {
       await clearMarks();
     } else if (act === "open-gate") {
       e.preventDefault();
-      openGatesDashboard(a.dataset.node, a.dataset.date);
+      openGatesDashboard(a.dataset.node);
     } else if (act === "day") {
       await openDayPlan(a.dataset.date);
     } else if (act === "add-event") {
       if (SHEET_AT_BOTTOM.matches) calFilter.close();
-      openEvSheet();
+      openSeSheet("gcalevent");
     } else if (act === "search") {
       calFilter.close();
       const nav = document.getElementById("top-nav"), q = document.getElementById("cal-q");
@@ -302,6 +302,6 @@ function focusRefresh() {
   if (Date.now() - lastGcalRead > 5 * 6e4) refreshGcalEvents();
   const cal = document.getElementById("cal-overlay");
   if (cal && !cal.classList.contains("hidden")) {
-    if (calWeek.on) refreshCalWeek(); else reloadCalGates();
+    refreshCalWeek();
   }
 }

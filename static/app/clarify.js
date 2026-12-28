@@ -35,20 +35,18 @@ const clarifyView = {
   refOpen: false,
   refDir: null,
   refLists: [],
+  listNamed: false,
   listQ: "",
   listAt: 0,
   listBase: null,
   projNotesOpen: false,
   areaId: null,
-  domainId: null,
   projSearch: null,
   doVariant: "done",
   compose: null,
-  peopleNames: [],
   tagVocab: [],
   single: false,
   external: false,
-  forProject: null,
   forOccasion: null,
   forRecurring: null,
   project: false,
@@ -71,14 +69,12 @@ function clarifyClockText(left) {
 }
 
 function paintClarifyClock() {
-  const fill = document.getElementById("cl-timebar-fill");
   const clock = document.getElementById("cl-clock");
-  if (!clarifyView.open || !fill || !clock) return false;
+  if (!clarifyView.open || !clock) return false;
   const left = clarifyClockLeft();
   const text = clarifyClockText(left);
   if (clock.textContent !== text) {
     clock.textContent = text;
-    fill.style.width = left / CLARIFY_ITEM_SEC * 100 + "%";
     clock.classList.toggle("cl-clock-out", left === 0);
   }
   return left > 0;
@@ -97,11 +93,10 @@ function clarifyClockRun() {
 }
 
 async function clarifyLoadAux() {
-  const [people, all, projects, refLists] = await Promise.all([ apiGet("/api/people", []), apiGet("/api/map", []), apiGet("/api/projects", []), apiGet("/api/ref", []) ]);
+  const [all, projects, refLists] = await Promise.all([ apiGet("/api/map", []), apiGet("/api/projects", []), apiGet("/api/ref", []) ]);
   clarifyView.refLists = Array.isArray(refLists) ? refLists : [];
-  clarifyView.peopleNames = (Array.isArray(people) ? people : []).map(p => p.name).filter(Boolean).slice(0, 8);
-  const observed = [ ...new Set((Array.isArray(all) ? all : []).flatMap(itemTags)) ].filter(t => !EST_TAGS.includes(t) && !DEVICE_TAGS.includes(t)).sort();
-  clarifyView.tagVocab = [ ...EST_TAGS, ...DEVICE_TAGS, ...observed ];
+  const observed = [ ...new Set((Array.isArray(all) ? all : []).flatMap(itemTags)) ].filter(t => !EST_TAGS.includes(t)).sort();
+  clarifyView.tagVocab = [ ...EST_TAGS, ...observed ];
   state.projects = Array.isArray(projects) ? projects : [];
 }
 
@@ -109,9 +104,7 @@ async function openClarify() {
   state.inbox = await fetch("/api/inbox").then(r => r.json());
   renderInbox();
   await clarifyLoadAux();
-  const device = currentDevice();
-  const tagDev = deviceTagMap();
-  clarifyView.queue = [ ...state.inbox ].filter(i => itemOnDevice(i, device, tagDev)).sort((a, b) => (a.captured_at || "").localeCompare(b.captured_at || "") || a.id - b.id);
+  clarifyView.queue = [ ...state.inbox ].sort((a, b) => (a.captured_at || "").localeCompare(b.captured_at || "") || a.id - b.id);
   clarifyView.total = clarifyView.queue.length;
   clarifyView.single = false;
   clarifyView.fromProjects = false;
@@ -120,27 +113,6 @@ async function openClarify() {
   clarifyView.clockFor = null;
   clarifyResetItem();
   renderClarify();
-}
-
-async function openClarifyNewAction(project, after) {
-  await clarifyLoadAux();
-  clarifyView.queue = [];
-  clarifyView.total = 0;
-  clarifyView.single = false;
-  clarifyView.external = true;
-  clarifyView.open = true;
-  clarifyView.after = after || null;
-  clarifyView.forProject = {
-    id: project.id,
-    name: project.content || project.name,
-    areaId: project.area_id || null
-  };
-  clarifyResetItem();
-  renderClarify();
-  setTimeout(() => {
-    const el = document.getElementById("cl-action");
-    if (el) el.focus();
-  }, 30);
 }
 
 async function openClarifyForItem(item, after, flow) {
@@ -209,7 +181,6 @@ async function openClarifyForRecurring(task, after) {
   clarifyView.action = task ? task.name : "";
   clarifyView.notes = task ? task.notes || "" : "";
   clarifyView.areaId = task && task.area_id || null;
-  clarifyView.domainId = task && !task.area_id ? task.domain_id || null : null;
   clarifyView.verb = "active";
   clarifyView.project = true;
   renderClarify();
@@ -317,12 +288,8 @@ function stickyRemember(field, value) {
 }
 
 function clarifyFiling() {
-  return clarifyView.areaId ? {
-    area_id: clarifyView.areaId,
-    domain_id: null
-  } : {
-    area_id: null,
-    domain_id: clarifyView.domainId || null
+  return {
+    area_id: clarifyView.areaId || null
   };
 }
 
@@ -374,11 +341,6 @@ function clarifyResetItem() {
     clarifyView.projectId = item.project_id;
     clarifyView.projectName = p ? p.content : "";
   }
-  if (clarifyView.forProject && clarifyView.external) {
-    clarifyView.projectId = clarifyView.forProject.id;
-    clarifyView.projectName = clarifyView.forProject.name;
-    clarifyView.verb = "defer";
-  }
   clarifyView.who = "";
   clarifyView.chase = "";
   clarifyView.notes = item ? item.notes || "" : "";
@@ -390,10 +352,7 @@ function clarifyResetItem() {
     due: item.deadline || ""
   } : null;
   clarifyView.areaId = item && item.area_id ? item.area_id : null;
-  clarifyView.domainId = item && !item.area_id && item.status != null ? item.domain_id || null : null;
-  if (!clarifyView.areaId && !clarifyView.domainId && !(item && item.status != null) && state.activeAreaId) {
-    clarifyView.areaId = state.activeAreaId;
-  }
+  if (!clarifyView.areaId && !(item && item.status != null)) clarifyView.areaId = state.activeAreaId;
   clarifyView.projSearch = null;
   clarifyView.projNotesOpen = false;
   clarifyView.refOpen = false;
@@ -499,7 +458,6 @@ function closeClarify() {
   clarifyView.open = false;
   clarifyView.single = false;
   clarifyView.external = false;
-  clarifyView.forProject = null;
   clarifyView.fromProjects = false;
   clarifyView.forOccasion = null;
   clarifyView.forRecurring = null;

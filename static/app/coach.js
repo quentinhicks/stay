@@ -23,18 +23,22 @@ function coachContext() {
   const lines = [ `It is ${weekdayOf(now).long} ${today}, ${clockHHMM(nowMin)}.` ];
   const blk = coachBlockNow(nowMin);
   lines.push(blk ? `Block running now: ${blk.label} (${clockHHMM(blk.start)}–${clockHHMM(blk.end)}).` : "No block is running now.");
-  const {rows: rows, placedIds: placedIds, routineAreaIds: routineAreaIds} = engageDayRows(now, today, now, true, isoMin);
+  const places = ((engageView.plan || {}).frames || []).filter(f => f.end > nowMin);
+  const span = f => `${f.label} (${clockHHMM(f.start)}–${clockHHMM(f.end)})`;
+  const here = places.filter(f => f.start <= nowMin), later = places.filter(f => f.start > nowMin);
+  if (here.length) lines.push(`Place now, where whatever is planned gets done: ${here.map(span).join("; ")}.`);
+  if (later.length) lines.push(`Places later today: ${later.map(span).join("; ")}.`);
+  const {rows: rows, placedIds: placedIds} = engageDayRows(now, today, now, true, isoMin);
   const left = rows.filter(r => !r.cancelled && (r.endMin != null ? r.endMin : r.minute) > nowMin);
   const kinds = {
     block: "block",
-    routine: "routine",
     event: "event",
     qr: "gate deadline",
     action: "placed to-do"
   };
   lines.push("", "The rest of today:");
   lines.push(...left.length ? left.map(r => `- ${clockHHMM(r.minute)}${r.endMin > r.minute ? "–" + clockHHMM(r.endMin) : ""} ${kinds[r.kind] || r.kind}: ${r.label}${r.kind === "qr" && r.outcome ? ` (${r.outcome})` : ""}`) : [ "- nothing else scheduled" ]);
-  const {pool: pool, currentId: currentId} = engageTodoList(nowMin, placedIds, routineAreaIds);
+  const {pool: pool, currentId: currentId} = engageTodoList(nowMin, placedIds);
   lines.push("", "To-do list, in its order (▶ the current task — the last dot; ● dotted; ○ not):");
   lines.push(...pool.slice(0, COACH_TODO_MAX).map(i => `${i.id === currentId ? "▶" : i.started_at ? "●" : "○"} ` + `${i.content} [id ${i.id}]${dueOf(i) ? ` (due ${dueOf(i)})` : ""}`));
   if (!pool.length) lines.push("- empty");

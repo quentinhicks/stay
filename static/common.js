@@ -182,16 +182,11 @@ function localDatePlusDays(dateStr, days) {
   return formatDateYMD(d);
 }
 
-function minutesSince(now, then) {
-  const d = now - then;
-  return d < -DAY_MIN / 2 ? d + DAY_MIN : d;
-}
-
 let REQUEST_MS = 12e3;
 
 const SLOW_REQUEST_MS = 9e4;
 
-const SLOW_REQUEST = /\/api\/(gcal|sheets)\/refresh|\/api\/vision|\/api\/doc-images|\/api\/calendars|\/api\/plan-gates\/\d+\/proof|\/api\/claude\/check/;
+const SLOW_REQUEST = /\/api\/gcal\/refresh|\/api\/vision|\/api\/doc-images|\/api\/calendars|\/api\/plan-gates\/\d+\/proof|\/api\/claude\/check/;
 
 let lastStallToast = 0;
 
@@ -415,10 +410,6 @@ async function apiSendData(path, method, body) {
 let toastTimer = null;
 
 function toast(msg) {
-  if (window.frameElement) {
-    window.parent.toast(msg);
-    return;
-  }
   let el = document.getElementById("app-toast");
   if (!el) {
     el = document.createElement("div");
@@ -505,7 +496,7 @@ const TOUCH = window.matchMedia("(hover: none)").matches;
 
 const ENTER_MARK = TOUCH ? "" : " ⏎";
 
-const SHEET_AT_BOTTOM = (window.frameElement ? window.parent : window).matchMedia("(max-width: 899px)");
+const SHEET_AT_BOTTOM = window.matchMedia("(max-width: 899px)");
 
 const popPress = {
   at: null
@@ -539,15 +530,9 @@ function popRecord(target, x, y) {
 function popBounds() {
   const strip = document.getElementById("top-nav"), dock = document.getElementById("global-bar");
   const t = strip && strip.getBoundingClientRect(), b = dock && dock.getBoundingClientRect();
-  const own = {
+  return {
     top: t && t.height ? t.bottom : 0,
     bottom: b && b.height ? b.top : window.innerHeight
-  };
-  if (!window.frameElement) return own;
-  const f = window.frameElement.getBoundingClientRect(), p = window.parent.popBounds();
-  return {
-    top: Math.max(own.top, p.top - f.top),
-    bottom: Math.min(own.bottom, p.bottom - f.top)
   };
 }
 
@@ -871,8 +856,10 @@ function chargeAt(iso) {
   return `${time} ${day === formatDateYMD(next) ? "tomorrow" : "on " + day}`;
 }
 
+const money = c => "$" + (Number(c || 0) / 100).toFixed(2);
+
 function chargeWords(c) {
-  const cost = "$" + (c.amount_cents / 100).toFixed(2);
+  const cost = money(c.amount_cents);
   if (c.state === "held") {
     return c.staked ? `${cost} at ${chargeAt(c.until)}` : `Nothing at stake. You can dispute it until ${chargeAt(c.until)}`;
   }

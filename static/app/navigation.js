@@ -1,7 +1,6 @@
 function openM(id) {
   document.querySelectorAll(".m-overlay").forEach(o => o.classList.add("hidden"));
   document.getElementById(id).classList.remove("hidden");
-  if (id === "cal-overlay") requestAnimationFrame(settleTimelineLabels);
   renderBar();
 }
 
@@ -26,7 +25,7 @@ function initHub() {
     return false;
   });
   escRung(20, () => {
-    if (gatePop.nodeId == null) return false;
+    if (!gatePop.paint) return false;
     closeGatePop();
     return true;
   });
@@ -40,7 +39,6 @@ function initHub() {
     closeObjectMenu();
     return true;
   });
-  escRung(23, () => clearGateSel());
   escRung(24, () => closeCalWeekPops());
   escRung(25, () => clearCalPin());
   escRung(24.5, () => clearCalSel());
@@ -61,13 +59,6 @@ function initHub() {
       }
     }
     return false;
-  });
-  escRung(70, () => {
-    const soEl = document.getElementById("tab-social");
-    if (!soEl || soEl.classList.contains("hidden") || !socialView.form) return false;
-    socialView.form = null;
-    renderSocial();
-    return true;
   });
   escRung(70.5, () => {
     const refEl = document.getElementById("tab-lists");
@@ -105,20 +96,6 @@ function initTopNav() {
   const eye = document.getElementById("eg-panel-btn");
   paintPrivacyEye();
   eye.addEventListener("click", togglePrivacy);
-  const nowDoor = async () => {
-    if (window.pywebview) {
-      await togglePanel();
-    } else {
-      await navigateTo("");
-      openM("now-full");
-      renderNowFull();
-    }
-  };
-  eye.addEventListener("contextmenu", e => {
-    e.preventDefault();
-    e.stopPropagation();
-    nowDoor();
-  });
   wireEdgeFade(nav);
   nav.querySelectorAll(".tn-search input").forEach(wireEdgeFade);
   window.addEventListener("resize", paintEdgeFadesSoon);
@@ -130,8 +107,7 @@ const TAB_ICONS = {
   "": "time-outline",
   calendar: "calendar-outline",
   map: "telescope-outline",
-  lists: "list-outline",
-  social: "people-outline"
+  lists: "list-outline"
 };
 
 function initTabDock() {
@@ -206,8 +182,7 @@ async function closeSurfaces() {
   };
   flushOpenNotes();
   stripMenus.forEach(m => m.close());
-  if (seSheet.kind) closeSeSheet();
-  if (occasionView.open) closeOccasionSheet();
+  closeSettingsSheets();
   if (shown("modal-overlay")) closeBlockEditor();
   if (shown("map-overlay")) document.getElementById("map-close").click();
   document.querySelectorAll(".m-overlay:not(.hidden)").forEach(o => closeM(o.id));
@@ -215,7 +190,6 @@ async function closeSurfaces() {
 
 async function navigateTo(dest) {
   if (dest === "gates") dest = "settings/qr";
-  if (dest === "tracking") dest = "settings/tracking";
   if (dest === "settings" && currentRoute().startsWith("settings")) {
     await closeBlockEditor();
     return;
@@ -272,19 +246,10 @@ async function openSurface(dest, sub) {
     refreshRef();
   } else if (dest === "map") {
     openMap(sub.horizon);
-  } else if (dest === "tracking") {
-    await openSurface("settings", {
-      section: "tracking"
-    });
   } else if (dest === "gates") {
     await openSurface("settings", {
       section: "qr"
     });
-  } else if (dest === "social") {
-    if (!socialEnabled()) return;
-    socialView.form = null;
-    openM("tab-social");
-    refreshSocial();
   } else if (dest === "settings") {
     await openBlockEditor(settingsSections().some(s => s.key === sub.section) ? sub.section : null);
   }
@@ -301,9 +266,7 @@ function currentRoute() {
     return refView.open != null ? `lists/${refView.open}` : "lists";
   }
   if (shown("cal-overlay") && calWeek.week) return "calendar/week";
-  for (const [id, name] of [ [ "cal-overlay", "calendar" ], [ "tab-social", "social" ] ]) {
-    if (shown(id)) return name;
-  }
+  if (shown("cal-overlay")) return "calendar";
   return "";
 }
 
@@ -377,7 +340,7 @@ async function openRoute(route) {
     });
   } else if (top === "map") await openSurface("map", {
     horizon: a
-  }); else if ([ "tracking", "social" ].includes(top)) await openSurface(top);
+  });
 }
 
 async function initRoutes() {
@@ -395,7 +358,7 @@ async function initRoutes() {
   routeView.fromAddress = false;
   routeView.ready = true;
   const watch = new MutationObserver(syncRoute);
-  [ "modal-overlay", "map-overlay", "cal-overlay", "tab-lists", "tab-social" ].forEach(id => {
+  [ "modal-overlay", "map-overlay", "cal-overlay", "tab-lists" ].forEach(id => {
     const el = document.getElementById(id);
     if (el) watch.observe(el, {
       attributes: true,

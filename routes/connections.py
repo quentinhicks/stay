@@ -3,6 +3,7 @@ from flask import jsonify, request
 import qr_judge
 import storage
 from web import app, config, _update_config
+from storage import Refused
 
 
 CLEAR_SENTINEL = '__clear__'
@@ -22,16 +23,6 @@ CONFIG_KEYS = [
      'hint': 'where a gate\'s QR link points'},
     {'key': 'app_url', 'label': 'App URL',
      'hint': 'the stable link to this app, shown in Settings -> About'},
-    {'key': 'sheets_url', 'label': 'Sheets URL',
-     'hint': 'published-CSV feed, read only (the deadline list)'},
-    {'key': 'sheets_id', 'label': 'Sheets file id',
-     'hint': 'the id out of the spreadsheet URL — needed to TICK rows back, '
-             'which a published CSV cannot do'},
-    {'key': 'sheets_tab', 'label': 'Sheets tab',
-     'hint': 'which tab the pool seeds from, e.g. Tasks'},
-    {'key': 'sheets_area', 'label': 'Sheets area',
-     'hint': 'the area seeded rows file under (its domain follows); blank = '
-             'the default area'},
     {'key': 'gcal_credentials_path', 'label': 'Google credentials',
      'hint': 'path to the service-account JSON'},
     {'key': 'gcal_write_calendar_id', 'label': 'Calendar to write to',
@@ -39,9 +30,6 @@ CONFIG_KEYS = [
     {'key': 'gcal_write_source_id', 'label': 'Write-back source',
      'hint': 'which local calendar those events belong to'},
     {'key': 'autohotkey_path', 'label': 'AutoHotkey', 'hint': 'path to AutoHotkey.exe (Windows)'},
-    {'key': 'arrival_token', 'label': 'Arrival token', 'secret': True,
-     'hint': 'the shared secret the phone sends to /api/arrival — arrivals are '
-             'refused until it is set'},
     {'key': 'notify_kind', 'label': 'Phone notifications via', 'choices': [['', 'ntfy'], ['pushover', 'Pushover']],
      'hint': 'ntfy is free, and its topic name is the only secret. Pushover is $4.99 once after 30 days'},
     {'key': 'notify_url', 'label': 'ntfy topic URL', 'for': '',
@@ -51,7 +39,7 @@ CONFIG_KEYS = [
     {'key': 'notify_token', 'label': 'Pushover app token', 'secret': True, 'for': 'pushover',
      'hint': 'from pushover.net/apps/build, for an application you name yourself — write-only'},
     {'key': 'notify_live', 'label': 'Phone notifications', 'choices': [['', 'Off'], ['1', 'On']],
-     'hint': 'plan blocks starting, photo gates, check-ins you asked for, places you arrive at, backup trouble'},
+     'hint': 'plan blocks starting, photo gates, check-ins you asked for, backup trouble'},
     {'key': 'geocode_user_agent', 'label': 'Geocoder contact',
      'hint': 'OpenStreetMap requires a real contact, e.g. "qpa (you@example.com)" '
              '— address search is off until it is set'},
@@ -102,10 +90,7 @@ def patch_config():
     refusal = qr_judge.billing_lock_refusal({k: values[k] for k in ('beeminder_auth_token', 'beeminder_user')
                                              if k in values})
     if refusal:
-        return jsonify({'error': refusal}), 409
+        raise Refused(refusal, 409)
     if values:
-        old_tab = (config.get('sheets_tab') or '').strip()
-        if 'sheets_tab' in values and values['sheets_tab'].strip() != old_tab:
-            storage.clear_sheets_seeds(old_tab)
         _update_config(values)
     return get_config()

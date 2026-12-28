@@ -11,33 +11,23 @@ const CLARIFY_FLOWS = [ {
   name: "Project",
   k: "P",
   route: () => "map",
-  what: "a project"
+  what: "a project",
+  tip: "Click a project or an area on the page"
 }, {
   key: "calendar",
   name: "Calendar",
   k: "C",
   what: "a block, an event or a time",
-  route: () => calWantedView() === "week" ? "calendar/week" : "calendar"
+  route: () => calWantedView() === "week" ? "calendar/week" : "calendar",
+  tip: "Ctrl-click a block, an event, a grouping or an empty time"
 }, {
   key: "list",
   name: "List",
   k: "L",
   route: () => "lists",
-  what: "a list or document"
+  what: "a list or document",
+  tip: "Click a list or document on the page, or press Ctrl+L and type its name"
 } ];
-
-function clarifyPickWords(hint) {
-  const finger = window.matchMedia("(pointer: coarse)").matches;
-  return hint.replace("{pick}", finger ? "Tap" : "Ctrl-click").replace("{usual}", finger ? "" : " Clicks work as usual.");
-}
-
-const CLARIFY_FLOW_HINT = {
-  now: "Marks it done and moves to the next item. Nothing is filed.",
-  todo: "Goes on the to-do list, available now.",
-  project: "{pick} a project or an area on the Projects page (or File here on its menu) to pick it, then File it.{usual} Either way it leaves the to-do list.",
-  calendar: "{pick} a block or an event to add it there, an empty time to put it at that time, or a grouping to carry it — or File here on its menu.{usual}",
-  list: "{pick} a list or document on the Lists page (or File here on its menu), or type its name here.{usual}"
-};
 
 function clarifyFlowMode() {
   return !clarifyView.forRecurring && !clarifyView.forOccasion;
@@ -50,10 +40,7 @@ function clarifyOnProjects() {
 function clarifyPickLoose(areaId) {
   clarifyView.projectId = null;
   clarifyView.projectName = "";
-  if (areaId !== undefined) {
-    clarifyView.areaId = areaId;
-    clarifyView.domainId = null;
-  }
+  if (areaId !== undefined) clarifyView.areaId = areaId;
 }
 
 function clarifyFlowDest(key) {
@@ -68,16 +55,70 @@ function clarifyFlowDest(key) {
   return clarifyView.refPick ? clarifyView.refPick.label : "";
 }
 
+function clarifyHasPick() {
+  const flow = clarifyView.flow;
+  if (flow === "project") return !!(clarifyView.projectId || clarifyView.areaId);
+  if (flow === "calendar") return !!clarifyView.calPick;
+  return flow === "list" && !!clarifyView.refPick;
+}
+
+function clarifyUnpick() {
+  const flow = clarifyView.flow;
+  if (flow === "project") clarifyPickLoose(null); else if (flow === "calendar") clarifyDropCalPick(); else {
+    clarifyView.refPick = null;
+    clarifyListClear();
+  }
+  clarifyPicked();
+}
+
+function clarifyDropCalPick() {
+  clarifyView.showDate = "";
+  clarifyView.showTime = "";
+  clarifyView.calPick = "";
+  clarifyView.calAnchor = null;
+  clarifyView.groupPick = null;
+}
+
 function clarifyFlowsHtml() {
   const flow = clarifyView.flow;
-  const rows = CLARIFY_FLOWS.map(f => `<button class="cl-flow${flow === f.key ? " cl-flow-on" : ""}" data-flow="${f.key}">\n      <span class="cl-key">${f.k}</span><span class="cl-flow-name">${f.name}</span>\n      <span class="cl-flow-dest">${flow === f.key ? escHtml(clarifyFlowDest(f.key) + (clarifyView.pickCarried ? " · carried" : "")) : ""}</span></button>`).join("");
-  const project = flow !== "project" ? "" : `\n    <div class="cl-row">\n      <span class="cl-label">Project</span>\n      <button id="cl-proj" class="cl-pill${clarifyView.projectId ? " cl-pill-on" : ""}">${clarifyView.projectId ? escHtml(clarifyView.projectName) : "search"} ⌕</button>\n      <button id="cl-loose" class="cl-pill${!clarifyView.projectId ? " cl-pill-on" : ""}" title="An action on Projects, in no project">No project</button>\n    </div>\n    <div class="cl-row">\n      <span class="cl-label">Show on</span>\n      <input type="date" id="cl-show-date" class="cl-date" title="Held back until this day" value="${clarifyView.showDate}">\n      ${clarifyView.showDateFrom === "sticky" ? '<button id="cl-show-date-x" class="cl-x" title="Carried over from the last item — tap to clear">✕ carried</button>' : ""}\n      <span class="cl-label">Due</span>\n      <input type="date" id="cl-due" class="cl-date" title="Real deadlines only" value="${clarifyView.due}">\n    </div>\n    ${clarifyView.projectId ? '<div class="cl-row"><span class="cl-hint">It takes its project’s area.</span></div>' : clarifyAreaHtml()}`;
-  const hint = flow === "project" && !clarifyView.picking ? "Search for a project, or leave it in none under an area. Either way it stays off the to-do list." : flow === "list" && clarifyView.picking && clarifyView.picking.named ? `Type its name, then Enter. ${TOUCH ? "Tap" : "Click"} List above to pick it on the Lists page instead.` : clarifyPickWords(CLARIFY_FLOW_HINT[flow]);
-  return `<div class="cl-flows">${rows}</div>${project}${flow === "list" ? clarifyListHtml() : ""}\n    <div class="cl-row"><span class="cl-hint">${hint}</span></div>`;
+  const rows = CLARIFY_FLOWS.map(f => {
+    const on = flow === f.key;
+    return `<div class="cl-flow-row"><button class="cl-flow${on ? " cl-flow-on" : ""}" data-flow="${f.key}"${f.tip && !TOUCH ? ` title="${escHtml(f.tip)}"` : ""}>\n      <span class="cl-key">${f.k}</span><span class="cl-flow-name">${f.name}</span>\n      <span class="cl-flow-dest">${on ? escHtml(clarifyFlowDest(f.key) + (clarifyView.pickCarried ? " · carried" : "")) : ""}</span></button>${on && clarifyHasPick() ? '<button id="cl-unpick" class="cl-x" title="Pick nothing" aria-label="Pick nothing">✕</button>' : ""}</div>`;
+  }).join("");
+  const dates = flow !== "project" ? "" : `\n    <div class="cl-dates">\n      <div class="cl-when"><span class="cl-label">Show on</span>\n        ${clarifyView.showDateFrom === "sticky" ? '<button id="cl-show-date-x" class="cl-x" title="Carried over from the last item — tap to clear">✕ carried</button>' : ""}\n        <input type="date" id="cl-show-date" class="cl-date" aria-label="Show on" title="Held back until this day" value="${clarifyView.showDate}"></div>\n      <div class="cl-when"><span class="cl-label">Due</span>\n        <input type="date" id="cl-due" class="cl-date" aria-label="Due" title="Real deadlines only" value="${clarifyView.due}"></div>\n    </div>`;
+  return `<div class="cl-flows">${rows}</div>${dates}${flow === "list" && clarifyView.listNamed ? clarifyListHtml() : ""}`;
+}
+
+function clarifyWordsHtml(item) {
+  const ext = clarifyView.external;
+  const ask = !ext ? item.content : "Anything still in your head, or on it?";
+  return `<div class="cl-item">\n      <textarea id="cl-action" class="cl-words" rows="1" aria-label="What it is" autocomplete="off"\n        placeholder="${escHtml(ask)}">${escHtml(clarifyView.action)}</textarea>\n      <div class="cl-captured">${!ext ? `captured ${(item.captured_at || "").slice(0, 10)}<span id="cl-was">${escHtml(clarifyWasText(item))}</span>` : "sticky notes · emails · paper"}</div>\n    </div>\n    ${mdFieldHtml("cl-notes", 'id="cl-notes" rows="2" aria-label="Details"', clarifyView.notes, "Details")}`;
+}
+
+function clarifyWasText(item) {
+  const now = clarifyView.action.trim();
+  return now && now !== item.content ? ` · “${item.content}”` : "";
+}
+
+function wireClarifyWords(sheet) {
+  const words = sheet.querySelector("textarea#cl-action");
+  if (!words) return;
+  const was = sheet.querySelector("#cl-was");
+  words.addEventListener("input", () => {
+    if (/[\r\n]/.test(words.value)) {
+      const at = words.selectionEnd;
+      words.value = words.value.replace(/\r?\n|\r/g, " ");
+      words.setSelectionRange(at, at);
+    }
+    clarifyView.action = words.value;
+    if (was) was.textContent = clarifyWasText(clarifyView.queue[0]);
+    autoGrowNotes(words);
+  });
+  autoGrowNotes(words);
 }
 
 function clarifyAreaHtml() {
-  const shown = state.areas.filter(a => a.active && a.type === "standard" || a.id === clarifyView.areaId);
+  const shown = state.areas.filter(a => a.active || a.id === clarifyView.areaId);
   return `\n      <div class="cl-sec"><span class="cl-label">Filing to</span>\n        <span class="cl-hint">${clarifyView.areaId ? "tap again to clear" : "nothing in particular"}</span></div>\n      ${shown.length ? `<div class="cl-chips">\n        ${shown.map(a => `<button class="chip chip-sm${a.id === clarifyView.areaId ? " on" : ""}"\n           data-area="${a.id}">${escHtml(a.name)}</button>`).join("")}\n      </div>` : ""}`;
 }
 
@@ -89,11 +130,11 @@ function wireClarifyFlows(sheet) {
     await goRoute(`lists/${l.id}`, true);
   });
   sheet.querySelectorAll("[data-flow]").forEach(b => b.addEventListener("click", () => setClarifyFlow(b.dataset.flow)));
-  const loose = sheet.querySelector("#cl-loose");
-  if (loose) loose.addEventListener("click", () => {
-    clarifyPickLoose();
-    clarifyPicked();
-  });
+  const unpick = sheet.querySelector("#cl-unpick");
+  if (unpick) unpick.addEventListener("click", clarifyUnpick);
+  const close = sheet.querySelector("#cl-close");
+  if (close) close.addEventListener("click", closeClarify);
+  wireClarifyWords(sheet);
   wireClarifyList(sheet);
 }
 
@@ -123,6 +164,7 @@ function clarifyListMatches(lists, query) {
 }
 
 function clarifyListClear() {
+  clarifyView.listNamed = false;
   clarifyView.listQ = "";
   clarifyView.listAt = 0;
   clarifyView.listBase = null;
@@ -133,7 +175,7 @@ function clarifyListHtml() {
   const found = clarifyListMatches(clarifyView.refLists || [], q);
   const rows = found.slice(0, CLARIFY_LIST_SHOWN).map((m, i) => `\n    <button class="cl-proj-row${i === clarifyView.listAt ? " cl-list-on" : ""}" data-list-at="${i}">\n      <span class="cl-proj-name">${escHtml(m.l.name)}</span>\n      <span class="cl-proj-meta">${escHtml(m.path)} · ${REF_KIND_WORD[m.l.kind]}</span>\n    </button>`).join("");
   const more = found.length - CLARIFY_LIST_SHOWN;
-  return `<div class="cl-action-wrap">\n      <input type="text" id="cl-list-q" class="cl-action" placeholder="Type a list’s name" title="Ctrl+L"\n        aria-label="Find a list or document by name" value="${escHtml(q)}" autocomplete="off">\n      <span class="cl-key">Ctrl+L</span>\n    </div>${rows}${!q.trim() || found.length && more <= 0 ? "" : `\n    <div class="cl-row"><span class="cl-hint">${found.length ? `${more} more · keep typing` : "No list or document by that name"}</span></div>`}`;
+  return `<div class="cl-action-wrap">\n      <input type="text" id="cl-list-q" class="cl-action" placeholder="Type a list’s name" title="Ctrl+L"\n        aria-label="Find a list or document by name" value="${escHtml(q)}" autocomplete="off">\n    </div>${rows}${!q.trim() || found.length && more <= 0 ? "" : `\n    <div class="cl-row"><span class="cl-hint">${found.length ? `${more} more · keep typing` : "No list or document by that name"}</span></div>`}`;
 }
 
 function clarifyListType(q, at) {
@@ -191,7 +233,8 @@ document.addEventListener("keydown", async e => {
   e.preventDefault();
   e.stopImmediatePropagation();
   const pk = clarifyView.picking;
-  if (!pk || pk.flow !== "list") setClarifyFlow("list", true); else if (pk.hidden) clarifyPicked();
+  clarifyView.listNamed = true;
+  if (!pk || pk.flow !== "list") setClarifyFlow("list", true); else if (pk.hidden) clarifyPicked(); else if (!document.getElementById("cl-list-q")) renderClarify();
   clarifyListFocus();
   const lists = await apiGet("/api/ref", clarifyView.refLists);
   if (!clarifyView.open || !Array.isArray(lists)) return;
@@ -205,13 +248,7 @@ async function setClarifyFlow(key, typed) {
   const prev = clarifyView.flow;
   clarifyView.flow = key;
   if (prev !== key) {
-    if (prev === "calendar") {
-      clarifyView.showDate = "";
-      clarifyView.showTime = "";
-      clarifyView.calPick = "";
-      clarifyView.calAnchor = null;
-      clarifyView.groupPick = null;
-    }
+    if (prev === "calendar") clarifyDropCalPick();
     if (prev === "list") {
       clarifyView.refPick = null;
       clarifyListClear();

@@ -37,7 +37,6 @@
 .nw-gate { margin-bottom: 24px; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
 .nw-scan { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
 .nw-gate-name { flex: 1; min-width: 0; font-size: 15px; color: var(--text-primary); overflow-wrap: anywhere; }
-.nw-gate .eg-routine-btn { margin-top: 8px; }
 
 .nw-held { margin-bottom: 24px; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
 .nw-held-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
@@ -230,15 +229,6 @@
     --eg-col-top: calc(var(--tnav-h) + clamp(16px, 3.5vh, 28px));
   }
   #engage-root { max-width: none; }
-  
-  #engage-body .eg-rt-pop {
-    position: fixed;
-    top: calc(var(--eg-col-top) + 40px);
-    left: calc(50% + var(--eg-measure) / 2 + 12px);
-    width: min(300px, calc(var(--eg-side-w) - 24px));
-    max-height: calc(var(--vvh, 100dvh) - var(--eg-col-top) - 40px - var(--gbar-h) - 12px);
-  }
-
   
   #global-bar { max-width: none; gap: 14px; padding: 0 32px env(safe-area-inset-bottom); }
 }

@@ -8,13 +8,13 @@ const HELP_HOLD = HELP_TOUCH ? "hold" : "right-click";
 
 const helpKeyName = k => k.replace("⇧", "Shift+").replace("⏎", "Enter").replace("⌫", "Backspace").replace(/^t /, "T, then ");
 
-const HELP_KEYS = () => [ [ "Anywhere", [ [ "Ctrl+Z", "Undo the last thing you did. In a text field it undoes your typing." ], [ "Ctrl+Tab, Ctrl+Shift+Tab", "Next tab, previous tab. A web browser keeps these for its own tabs." ], [ "Ctrl+Alt+P", "Privacy mode: fade the screen, or bring it back." ], [ "Ctrl+R or F5", "Refresh: read everything again, Google Calendar too, and load the newest version of the app if there is one. Works while typing." ], [ "Esc", "Close what is open, or clear what is selected, one thing at a time." ], [ "Enter", "In the bar at the bottom, save what you typed to sort later." ], [ "Ctrl+J", "Turn that bar over to the Coach for one request, or back. Works while typing." ] ] ], [ "Now", [ [ "Enter", "In the field at the bottom of the page, send it. Shift+Enter starts a new line." ] ] ], [ "To-dos: under Groupings, or on a block’s card", [ [ "J or ↓, K or ↑", "Next row, previous row. Under Groupings, J or K starts it." ], [ "Tab, Shift+Tab", "Next row, previous row, on a block’s card." ], [ "Enter", "Open the selected row in Clarify." ], ...CLARIFY_FLOWS.filter(f => f.route).map(f => [ f.k, `Open it in Clarify with ${f.name} chosen.` ]) ] ], [ "Clarify", [ ...CLARIFY_FLOWS.map(f => [ f.k, `Choose ${f.name}.` ]), [ "Ctrl+L", "File into a list: type part of its name, ↑ or ↓ to pick, Enter to file. Works while typing." ], [ "Enter", "File it and go to the next one." ], [ "Backspace", "Trash it." ], [ "Ctrl+click", "While choosing a project, a time or a list: pick that one on the page." ] ] ], [ "Calendar", [ [ "←, →", "Previous week, next week. In the day view, previous day, next day." ], [ "Ctrl+click", "Select more than one block, or more than one grouping, to move them together." ], [ "Right-click twice", "Cancel that block, event or gate for the day. A block from a day’s plan has no such shortcut." ] ] ], [ "Horizons", [ [ "←, →", "Previous level, next level." ], [ "1 to 5", "Go to that level. Not on Projects, where 1 to 3 are priorities." ] ] ], [ "Projects: the selected row", [ [ "↑, ↓", "Select the previous row, the next row." ], ...mapRowVerbs({
+const HELP_KEYS = () => [ [ "Anywhere", [ [ "Ctrl+Z", "Undo the last thing you did. In a text field it undoes your typing." ], [ "Ctrl+Tab, Ctrl+Shift+Tab", "Next tab, previous tab. A web browser keeps these for its own tabs." ], [ "Ctrl+Alt+P", "Privacy mode: fade the screen, or bring it back." ], [ "Ctrl+R or F5", "Refresh: read everything again, Google Calendar too, and load the newest version of the app if there is one. Works while typing." ], [ "Esc", "Close what is open, or clear what is selected, one thing at a time." ], [ "Enter", "In the bar at the bottom, save what you typed to sort later." ], [ "Ctrl+J", "Turn that bar over to the Coach for one request, or back. Works while typing." ] ] ], [ "Now", [ [ "Enter", "In the field at the bottom of the page, send it. Shift+Enter starts a new line." ] ] ], [ "To-dos: under Groupings, or on a block’s card", [ [ "J or ↓, K or ↑", "Next row, previous row. Under Groupings, J or K starts it." ], [ "Tab, Shift+Tab", "Next row, previous row, on a block’s card." ], [ "Enter", "Open the selected row in Clarify." ], ...CLARIFY_FLOWS.filter(f => f.route).map(f => [ f.k, `Open it in Clarify with ${f.name} chosen.` ]) ] ], [ "Clarify", [ ...CLARIFY_FLOWS.map(f => [ f.k, `Choose ${f.name}.` ]), [ "Ctrl+L", "File into a list: type part of its name, ↑ or ↓ to pick, Enter to file. Works while typing." ], [ "Enter", "File it and go to the next one." ], [ "Backspace", "Trash it." ], [ "Ctrl+click", "While choosing a time: pick that block, event, grouping or empty time on the Calendar. It picks a project, an area or a list too, but a plain click is enough for those." ] ] ], [ "Calendar", [ [ "←, →", "Previous week, next week. In the day view, previous day, next day." ], [ "Ctrl+click", "Select more than one block, grouping or to-do, to move them together. A to-do in a block is picked by its words, and a block by anything else." ], [ "Right-click twice", "Cancel that block, event or gate for the day. A block from a day’s plan has no such shortcut." ] ] ], [ "Horizons", [ [ "←, →", "Previous level, next level." ], [ "1 to 5", "Go to that level. Not on Projects, where 1 to 3 are priorities." ] ] ], [ "Projects: the selected row", [ [ "↑, ↓", "Select the previous row, the next row." ], ...mapRowVerbs({
   id: 0,
   status: "active",
   kind: "item",
   content: "",
   tags: ""
-}).map(v => [ helpKeyName(v.hint || v.key.toUpperCase()), v.label.replace("…", "") + (v.key === "Backspace" ? ". A project asks for a second press, and takes its actions along." : "") ]), [ "Shift+Backspace", "On a project: delete it and keep its actions. It asks for a second press." ] ] ], [ "Lists", [ [ "↑, ↓, Enter", "In the search field, move through what was found and open it. The Calendar’s search does the same." ], [ "Ctrl+click, Shift+click", "Select several lists or documents, or a run of them." ] ] ], [ "Writing a document or a note", [ [ "Ctrl+B, Ctrl+I, Ctrl+E", "Bold, italic, code." ], [ "Ctrl+Shift+X", "Cross out." ], [ "Ctrl+K", "Make a link." ], [ "Ctrl+1 to Ctrl+6", "Heading of that size. Ctrl+0 makes it plain text again." ], [ "Ctrl+Shift+8, Ctrl+Shift+7", "Bulleted list, numbered list." ], [ "Ctrl+Shift+.", "Quote." ], [ "Ctrl+Enter", "Add a checkbox to the line, or tick it." ], [ "Tab, Shift+Tab", "Indent, or take the indent back." ], [ "Alt+↑, Alt+↓", "Move the line up or down." ], [ "Alt+Shift+↑, Alt+Shift+↓", "Copy the line below itself." ], [ "Ctrl+Shift+K", "Delete the line." ], [ "Ctrl+S", "Save now. It also saves by itself." ], [ "( [ { and the like", "With words selected, put them inside the pair." ] ] ], [ "From any program on your computer", [ [ "Ctrl+Alt+I", "Capture something, without opening the app." ], [ "Ctrl+Alt+O", "Show Clarify at the right edge of the screen, or put it away." ], [ "Ctrl+Alt+G", "Show Google Calendar, or put it away." ], [ "Ctrl+Alt+P", "Privacy mode, in all of the app’s windows." ], [ "Ctrl+Alt+M", "Hide the small NOW window for 10 seconds." ], [ "Ctrl+Alt+S", "Switch what you are doing, in the small NOW window. Ctrl+Enter there saves it." ], [ "Ctrl+Alt+X", "Mark that you were interrupted, in the small NOW window." ] ], true ] ].filter(([, , mine]) => !mine || !(state.settings || {}).own_copy);
+}).map(v => [ helpKeyName(v.hint || v.key.toUpperCase()), v.label.replace("…", "") + (v.key === "Backspace" ? ". A project asks for a second press, and takes its actions along." : "") ]), [ "Shift+Backspace", "On a project: delete it and keep its actions. It asks for a second press." ] ] ], [ "Lists", [ [ "↑, ↓, Enter", "In the search field, move through what was found and open it. The Calendar’s search does the same." ], [ "Ctrl+click, Shift+click", "Select several lists or documents, or a run of them." ] ] ], [ "Writing a document or a note", [ [ "Ctrl+B, Ctrl+I, Ctrl+E", "Bold, italic, code." ], [ "Ctrl+Shift+X", "Cross out." ], [ "Ctrl+K", "Make a link." ], [ "Ctrl+1 to Ctrl+6", "Heading of that size. Ctrl+0 makes it plain text again." ], [ "Ctrl+Shift+8, Ctrl+Shift+7", "Bulleted list, numbered list." ], [ "Ctrl+Shift+.", "Quote." ], [ "Ctrl+Enter", "Add a checkbox to the line, or tick it." ], [ "Tab, Shift+Tab", "Indent, or take the indent back." ], [ "Alt+↑, Alt+↓", "Move the line up or down." ], [ "Alt+Shift+↑, Alt+Shift+↓", "Copy the line below itself." ], [ "Ctrl+Shift+K", "Delete the line." ], [ "Ctrl+S", "Save now. It also saves by itself." ], [ "( [ { and the like", "With words selected, put them inside the pair." ] ] ], [ "From any program on your computer", [ [ "Ctrl+Alt+I", "Capture something, without opening the app." ], [ "Ctrl+Alt+O", "Show Clarify at the right edge of the screen, or put it away." ], [ "Ctrl+Alt+G", "Show Google Calendar, or put it away." ], [ "Ctrl+Alt+P", "Privacy mode, in all of the app’s windows." ] ], true ], [ "From any program on your computer, while the Windows app is open", [ [ "Ctrl+Alt+I", "Capture something. It works with the app minimized, and without a connection." ], [ "Ctrl+Alt+O", "Show Clarify at the right edge of the screen, or put it away." ] ], false ] ].filter(([, , mine]) => mine === undefined || mine !== !!(state.settings || {}).own_copy);
 
 const HELP_TOPICS = [ {
   key: "start",
@@ -70,7 +70,7 @@ const HELP_TOPICS = [ {
     done: () => !!helpShown("#clarify-sheet #cl-action")
   }, {
     at: [ "#cl-action", "#eg-clarify" ],
-    say: "Rewrite it as the next thing to do. What you captured stays shown above."
+    say: "Rewrite it as the next thing to do, right in the title. What you captured then shows under it. Details go in the field below."
   }, {
     at: [ '#clarify-sheet [data-flow="todo"]', "#clarify-sheet [data-flow]", "#eg-clarify" ],
     say: "Choose where it goes: do it now, the to-do list, a project, the calendar, or a list. On a keyboard, press the letter shown."
@@ -78,14 +78,14 @@ const HELP_TOPICS = [ {
     at: [ "#cl-file", "#eg-clarify" ],
     say: "File it saves the choice and brings the next one. Trash deletes it. Undo works on both."
   } ],
-  more: [ [ "Do I have to finish them all?", "No. Close it at any point and the rest wait." ], [ "How do I file into a list quickly?", HELP_TOUCH ? "Press List, then tap the list. The line over the bar says what you are filing; tap it to go back." : "On a keyboard press Ctrl+L, type a few letters of the list’s name, and press Enter." ], [ "What is the timer?", "It counts two minutes for the item in front of you. Nothing happens when it ends." ] ]
+  more: [ [ "Do I have to finish them all?", "No. Close it at any point and the rest wait." ], [ "How do I choose the project, the time or the list?", HELP_TOUCH ? "Press Project, Calendar or List and that page comes up. Tap a project, an area’s name, a time or a list to choose it, then File it. For a new project, tap the space under its area, write it, then tap it." : "Press Project, Calendar or List and that page comes up beside it. Click a project, an area’s name, a list or a document. On the Calendar hold Ctrl and click, because a plain click there still opens things. The choice shows on its row; ✕ lets go of it. For a new project, click the space under its area, write it, then Ctrl+click it. Nothing is filed until File it." ], [ "How do I file into a list quickly?", HELP_TOUCH ? "Press List, then tap the list. The line over the bar says what you are filing; tap it to go back." : "On a keyboard press Ctrl+L, type a few letters of the list’s name, and press Enter." ], [ "What is the timer?", "It counts two minutes for the item in front of you. Nothing happens when it ends." ] ]
 }, {
   key: "calendar",
   name: "Calendar",
   route: "calendar",
   about: "Your Google Calendar, your weekly blocks and your plans, on one grid.",
   steps: [ {
-    at: [ "#cal-week .wk-scroll", "#cal-week", "#tl-body" ],
+    at: [ "#cal-week .wk-scroll", "#cal-week" ],
     say: "Three things are drawn here. Events come from Google Calendar. Blocks repeat every week. Plans are written for one day."
   }, {
     at: "#cal-where",
@@ -101,12 +101,12 @@ const HELP_TOPICS = [ {
     say: "Groupings are blocks without a time yet. " + (HELP_TOUCH ? "Hold one and choose Put on the calendar, then tap a time." : "Drag one onto the week to place it.")
   }, {
     at: [ "#cg-todos", "#cal-groups", "#cal-week" ],
-    say: "Under them is the to-do list: what is in no grouping and on no day. " + (HELP_TOUCH ? "Tap Groupings to open it. Hold a to-do, then drag" : "Drag a to-do") + " onto a grouping or a block, or from a grouping back to the list. Tap the space under the list to add one."
+    say: "Under them is the to-do list: what is in no grouping and on no day. " + (HELP_TOUCH ? "Tap Groupings to open it. Hold a to-do, then drag" : "Drag a to-do") + " onto a grouping or a block, or out of one, back to the list. Tap the space under the list to add one."
   }, {
     at: [ "#cg-todos .eg-pool-item[data-id] .eg-check", "#cg-todos", "#cal-groups", "#cal-week" ],
     say: "A to-do’s box takes two taps. The first puts a dot in it: chosen. The second marks it done."
   } ],
-  more: [ [ "How do I connect Google Calendar?", "See “Connect Google Calendar”." ], [ "Can I change a Google event here?", "Changes made here stay here: hiding or moving an event does not touch Google. Edit the event itself in Google Calendar." ], [ "Why did my to-do not move when I dotted it?", "The list stays in the order things were added. Dots mark rows; they do not sort them. The last dotted row is highlighted as the current one." ], [ "Where did a to-do go?", "If it is in a grouping or on a day, it is there. If it was deferred, it returns on its date. If it has a place, time or device tag, it shows only when that matches." ], [ "How do I rename a grouping?", HELP_TOUCH ? "Hold it and choose Rename." : "Double-click its name, or right-click it and choose Rename. One click highlights it, as it does a block." ], [ "Can I put several groupings on a day at once?", HELP_TOUCH ? "Yes. Hold one and choose Select to move, tap the others, then hold any of them and drag. They land one after the other." : "Yes. Ctrl-click each one, then drag any of them onto the day. They land one after the other, in the order they have in the panel." ], [ "How do I move something on a phone?", "Hold it, let go, and choose Move. Turn to another day if you want one, then tap the new time. Cancel, over the bar, puts it down." ], [ "How do I set my bedtime and wake time?", `They are the moon and the sun on each day. Drag one to change that day. The usual times are under View, on the button with the hours. A dimmed one is only a plan. One whose gate runs that day is the gate, and moves by the gate’s rules.` ], [ "How do I cancel a block for one day?", `Find it on the day and ${HELP_HOLD} it, then choose Cancel for this day. The other weeks are unchanged.` ] ]
+  more: [ [ "How do I connect Google Calendar?", "See “Connect Google Calendar”." ], [ "Can I change a Google event here?", "Changes made here stay here: hiding or moving an event does not touch Google. Edit the event itself in Google Calendar." ], [ "Why did my to-do not move when I dotted it?", "The list stays in the order things were added. Dots mark rows; they do not sort them. The last dotted row is highlighted as the current one." ], [ "Where did a to-do go?", "If it is in a grouping or on a day, it is there. If it was deferred, it returns on its date. If it has a place, time or device tag, it shows only when that matches." ], [ "How do I take a to-do out of a block or a grouping?", HELP_TOUCH ? "Hold the block and let go: its to-dos are listed. Hold one of them and let go, then choose Back to ungrouped to-dos. With Groupings open, you can also hold it and drag it there." : "Drag it by its words, to Ungrouped to-dos, to a grouping, or to another block. If the block is too short to show it, right-click the block and drag it from there." ], [ "How do I rename a grouping?", HELP_TOUCH ? "Hold it and choose Rename." : "Double-click its name, or right-click it and choose Rename. One click highlights it, as it does a block." ], [ "Can I put several groupings on a day at once?", HELP_TOUCH ? "Yes. Hold one and choose Select to move, tap the others, then hold any of them and drag. They land one after the other." : "Yes. Ctrl-click each one, then drag any of them onto the day. They land one after the other, in the order they have in the panel." ], [ "Can I put several blocks or to-dos into groupings at once?", HELP_TOUCH ? "Yes. Hold one, let go and choose Select to move, then tap the others. Then hold any of them and drag: blocks to Groupings, to-dos onto one grouping. For blocks, the menu of a selected one also has Move all to groupings." : "Yes. Ctrl-click each one, then drag any of them: blocks onto Groupings, where each becomes a grouping, and to-dos onto one grouping. For blocks, right-clicking a selected one also has Move all to groupings." ], [ "How do I move something on a phone?", "Hold it, let go, and choose Move. Turn to another day if you want one, then tap the new time. Cancel, over the bar, puts it down." ], [ "How do I set my bedtime and wake time?", `They are the moon and the sun on each day. Drag one to change that day. The usual times are under View, on the button with the hours. A dimmed one is only a plan. One whose gate runs that day is the gate, and moves by the gate’s rules.` ], [ "How do I cancel a block for one day?", `Find it on the day and ${HELP_HOLD} it, then choose Cancel for this day. The other weeks are unchanged.` ] ]
 }, {
   key: "gcal",
   name: "Connect Google Calendar",
@@ -152,7 +152,7 @@ const HELP_TOPICS = [ {
     at: [ "#dp-replaces", "#cal-week" ],
     say: "A plan covers only the hours it names. Replaces day makes it take the place of the whole day’s blocks and events. On a planned day, tapping its number on the calendar switches that too."
   } ],
-  more: [ [ "Move a plan around once the day has started", "Edit its hours in the plan. In the desktop app, the notification when a block starts has Replan: drag a block there and the ones right after it come along, or drag its top or bottom line to change when it starts or ends. Whatever is in the way moves later." ], [ "What happens to a to-do I did not finish?", "When its block ends it is back on the to-do list, under Groupings." ], [ "The notification when a block starts", "The desktop app shows it for a few seconds, and Replan on it opens the day right there. Your phone gets the same words if notifications are set up (Settings, then Connections), with a link to Replan. There, hold a block until it lifts and drag it, or hold its top or bottom edge. Tap blocks first to move only those. Settings, then Display, turns off both." ], [ "Do I write am or pm?", "No. Write 24-hour time, so 1 pm is 13. A time of 12 or less is read as the next one after the line before it: 9, then 11, then 1 means 1 pm. That guess can be wrong; 13 cannot." ], [ "What are the letters in brackets after a to-do?", "They tie the line to the to-do on your list. The app writes them. Leave them where they are." ], [ "A photo gate will not change", "Its line locks when its hours begin. Until then it is text like any other." ], [ "What does a word before a colon do?", "“Work: Write the report” files the block under Work. The same word has the same colour every time." ], [ "How do I say where I have to be?", "“15-17. @ Library.” draws an outline over those hours. It does not use them up." ], [ "Cross a line out", "Put ~~ on both sides of it." ] ]
+  more: [ [ "Move a plan around once the day has started", "Edit its hours in the plan. In the desktop app, the notification when a block starts has Replan: drag a block there and the ones right after it come along, or drag its top or bottom line to change when it starts or ends. Whatever is in the way moves later. Ctrl+click highlights blocks, one inside another too, to move only those." ], [ "Take blocks off the day while replanning", "Highlighted to groupings moves the highlighted blocks to Groupings with their to-dos. Rest to groupings moves everything else that is not over yet. Undo brings them back." ], [ "What happens to a to-do I did not finish?", "When its block ends it is back on the to-do list, under Groupings." ], [ "The notification when a block starts", "The desktop app shows it for a few seconds, and Replan on it opens the day right there. Your phone gets the same words if notifications are set up (Settings, then Connections), with a link to Replan. There, hold a block until it lifts and drag it, or hold its top or bottom edge. Tap blocks first to move only those. Settings, then Display, turns off both." ], [ "Do I write am or pm?", "No. Write 24-hour time, so 1 pm is 13. A time of 12 or less is read as the next one after the line before it: 9, then 11, then 1 means 1 pm. That guess can be wrong; 13 cannot." ], [ "What are the letters in brackets after a to-do?", "They tie the line to the to-do on your list. The app writes them. Leave them where they are." ], [ "A photo gate will not change", "Its line locks when its hours begin. Until then it is text like any other." ], [ "What does a word before a colon do?", "“Work: Write the report” files the block under Work. The same word has the same colour every time." ], [ "How do I say where I have to be?", "“15-17. @ Library” is where you are, not what you do there. It draws an outline over those hours and does not use them up, so write what you do as blocks in the same hours, indented under it if you like. A calendar event with exactly those hours, such as a flight, is drawn as that outline instead of its own box. Before 7 in the morning, write the hour with a 0: “06:10-9. @ Plane”." ], [ "Cross a line out", "Put ~~ on both sides of it." ] ]
 }, {
   key: "blocks",
   name: "Weekly blocks",
@@ -200,7 +200,7 @@ const HELP_TOPICS = [ {
     at: "#ref-view",
     say: "Review, under View, walks through every list once, in order, so you can remove what you no longer want. You can stop and carry on later."
   } ],
-  more: [ [ "Turn something on a list into a project", "Press the arrow at the right of the item. It goes to Clarify, and the item stays on the list." ], [ "Group several lists", HELP_TOUCH ? "Hold one and choose Select, then tap the others. Actions, over the bar, groups, moves or deletes them together." : "Ctrl-click each one, then right-click and choose Group." ], [ "Why will the review not finish?", "A page that had more than 25 entries when the review began has to come down below 15 first. You can stop the review without finishing it: under View, press Review again." ] ]
+  more: [ [ "Turn something on a list into a project", "Press the arrow at the right of the item. It goes to Clarify, and the item stays on the list." ], [ "What happens to an item I send somewhere else?", "It stays on its list and says where it went, such as Sent to to-dos. It is one to-do in both places, so finishing it in either one finishes it." ], [ "Group several lists", HELP_TOUCH ? "Hold one and choose Select, then tap the others. Actions, over the bar, groups, moves or deletes them together." : "Ctrl-click each one, then right-click and choose Group." ], [ "Why will the review not finish?", "A page that had more than 25 entries when the review began has to come down below 15 first. You can stop the review without finishing it: under View, press Review again." ] ]
 }, {
   key: "gates",
   name: "Gates",
@@ -208,19 +208,15 @@ const HELP_TOPICS = [ {
   about: "A gate is a place and a time you commit to being there. It is met by scanning a code there within the time.",
   steps: [ {
     at: '[data-mode="off"]',
-    frame: true,
     say: "Charging is off until you switch it on. While it is off, gates are recorded and cost nothing."
   }, {
     at: "#gd-new",
-    frame: true,
     say: "Add a gate: a name, its days, and the time to be there by. It starts as a QR code you print and leave at the place."
   }, {
-    at: '[data-sheet="day"]',
-    frame: true,
-    say: "Open the day to see each gate’s hours. Drag an edge there to change that day only."
+    at: [ '[data-sheet="gate"]', "#gd-new" ],
+    say: "Open a gate to change it for good. To change one day only, tap the gate on that day of the Calendar."
   }, {
     at: '[data-sheet="ledger"]',
-    frame: true,
     say: "Once a day is over, each gate is written down here as met or missed, and does not change."
   } ],
   more: [ [ "How do I meet a gate?", "Point the phone’s camera at the code, open the link, and allow location if it asks. It says at once whether it counted." ], [ "What is an NFC tag for?", "It is a sticker you tap with the phone instead of scanning. A code can be photographed and scanned from elsewhere; a tag cannot be copied." ], [ "Change or cancel a gate", "Making it harder is immediate. Making it easier, pausing, or deleting takes effect 24 hours later. In the last 24 hours before it closes, that day can only be made harder." ], [ "My phone was broken, or the scan failed", "Dispute it within 12 hours, on Now or under Misses on the Gates page. Nothing is charged before that. For a normal gate your word is final. If the server itself was down, it does not count as a miss." ] ]
@@ -231,19 +227,15 @@ const HELP_TOPICS = [ {
   about: "A missed gate can bill your card, through an account you hold at Beeminder. It is off until you switch it on.",
   steps: [ {
     at: '[data-mode="live"]',
-    frame: true,
     say: "Live is the switch. It needs your Beeminder account and the limit on your card first."
   }, {
     at: '[data-sheet="price"]',
-    frame: true,
     say: "What a miss costs, the same for every gate, and the most that can be billed in 7 days."
   }, {
     at: "#gd-charges",
-    frame: true,
     say: "Every miss waits here for 12 hours before anything is charged. Open one to see why, and to dispute it."
   }, {
     at: '[data-mode="off"]',
-    frame: true,
     say: "Off stops every charge at once, including the ones still waiting."
   } ],
   more: [ [ "What do I need?", "An account at beeminder.com with a card on it, and its “auth token”, which their site shows you when you are signed in. Beeminder takes the money and keeps it. Use a virtual card with a spending limit of its own, so that nothing can charge past it." ], [ "How much can I lose?", "The weekly cap is the most in any 7 days. A miss costs either the same amount each time, with an increase for misses in a row if you set one, or a small amount with a stated chance of a large one." ], [ "Can I get money back?", "Not through this app, which is why every miss waits 12 hours and can be disputed first. After that it is something to take up with Beeminder." ], [ "Is anything billed when the app is closed?", "Yes. Gates are judged on the server, whether or not the app is open." ], [ "Who can see the token?", "The app never shows it again once saved. It is kept in a file on the server, which the person who runs the server could open." ], [ "Strict gates", "A line starting with !! in a day plan, or a gate set to strict. If you dispute its miss, a second, stronger AI judge decides. If it is not sure, nothing is charged. It can still be wrong. While one is open or waiting, charging cannot be switched off or lowered." ] ]
@@ -261,19 +253,6 @@ const HELP_TOPICS = [ {
   } ],
   more: [ [ "Is it set up for me?", "Open Settings, then Gates. “Photo judge” says whether it can be reached. It needs a working Claude API key (Settings, then Connections)." ], [ "Where do I send the photo?", "On Now, during those hours, a card for the gate has Add photos and Send." ], [ "The verdict is wrong", "Once it closes, a miss waits 12 hours. Dispute it on Now or on the Gates page, with a sentence and more photos. For a normal gate your word is final; for a strict one (!!) a second AI judge decides." ], [ "My photo did not send", "It is kept on the phone and sent when there is a connection. It counts from when you first sent it. A photo that nobody could judge costs nothing." ] ]
 }, {
-  key: "today",
-  name: "Daily questions",
-  route: "settings/today",
-  about: "Short questions you answer each day, such as a rating or a number.",
-  steps: [ {
-    at: "#today-body",
-    say: "Tap an answer to save it. Tap it again to clear it."
-  }, {
-    at: [ "#be-back", '#be-index [data-section="metrics"]' ],
-    say: "Metrics, also in Settings, is where you add, reword, or pause a question. Tracking shows the answers over time."
-  } ],
-  more: [ [ "Do I have to answer?", "No. A day without an answer is left empty. It is not counted as zero." ], [ "What is an experiment?", "In Tracking: one thing you are trying, with the date you started and how it went." ] ]
-}, {
   key: "recurring",
   name: "Things that repeat",
   route: "settings/recurring",
@@ -285,17 +264,14 @@ const HELP_TOPICS = [ {
   more: [ [ "Actions that come with an event", "Settings, then Occasions. Give a word, such as “dinner”, and the actions. Each calendar event with that word in its title brings them." ], [ "Skip one", "Tick it or delete it. The next one still comes." ] ]
 }, {
   key: "places",
-  name: "Places, times and devices",
+  name: "Places",
   route: "settings/locations",
-  about: "A to-do can be shown only where, when, or on what it can be done.",
+  about: "Somewhere a gate or a block can name.",
   steps: [ {
     at: "#be-loc-section",
     say: "Save a place here, by address or by where you are now."
-  }, {
-    at: [ "#be-back", "#be-loc-section" ],
-    say: "A tag on a to-do can then be tied to a place, a time of day, or a device. The to-do is hidden while the tag does not match."
   } ],
-  more: [ [ "Does the app track me?", "While it is open, and only if you allow location, it compares where you are with your saved places on your device." ], [ "A to-do disappeared", "Its tag does not match right now. Without location access, place tags do not hide anything." ] ]
+  more: [ [ "Does the app track me?", "No. It reads where you are only when you press Here to save a place." ] ]
 }, {
   key: "phone",
   name: "Put it on your phone or computer",
@@ -341,7 +317,7 @@ const HELP_TOPICS = [ {
   } ],
   keys: HELP_KEYS,
   more: [ [ "A letter does nothing", "Letters and arrows are shortcuts only while you are not typing in a field. Press Esc to leave it." ], [ "Without a keyboard", "Hold a thing to open the menu a right-click opens. It has the same actions." ], [ "Change the look or the timezone", "Settings, then Display." ] ]
-} ].filter(t => t.key !== "today" || METRICS_SHOWN);
+} ];
 
 const SELF_HOSTED = {
   "Who can read it?": "Your password keeps out anyone using the app. Anyone who can sign in to your server, or to your account where it runs, could open its files.",
@@ -408,9 +384,8 @@ const helpTour = {
 };
 
 function helpFind(step) {
-  const doc = step.frame ? (document.getElementById("gates-frame") || {}).contentDocument : document;
-  for (const sel of doc ? [].concat(step.at) : []) {
-    const el = [ ...doc.querySelectorAll(sel) ].find(x => x.getClientRects().length);
+  for (const sel of [].concat(step.at)) {
+    const el = [ ...document.querySelectorAll(sel) ].find(x => x.getClientRects().length);
     if (el) return el;
   }
   return null;
@@ -508,15 +483,11 @@ function placeTour(step) {
   let r = null;
   if (el) {
     const b = el.getBoundingClientRect();
-    const f = step.frame ? document.getElementById("gates-frame").getBoundingClientRect() : {
-      left: 0,
-      top: 0
-    };
     r = {
-      left: Math.max(2, b.left + f.left - pad),
-      top: Math.max(2, b.top + f.top - pad),
-      right: Math.min(W - 2, b.right + f.left + pad),
-      bottom: Math.min(H - 2, b.bottom + f.top + pad)
+      left: Math.max(2, b.left - pad),
+      top: Math.max(2, b.top - pad),
+      right: Math.min(W - 2, b.right + pad),
+      bottom: Math.min(H - 2, b.bottom + pad)
     };
     if (r.bottom - r.top < 8 || r.right - r.left < 8) r = null;
   }

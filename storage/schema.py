@@ -1,7 +1,5 @@
 from .base import get_conn
 from .recurring import _seed_tax_project
-from .journal import _migrate_journal_metrics, _migrate_journal_prompts
-from .social import _seed_social_actions, _seed_social_axes
 from .gates import _adopt_gate_schedules
 from .gate_ledger import ensure_gate_charges
 from .migrations import (_add_filing_columns, _dissolve_domain_generals, _flatten_subareas,
@@ -188,19 +186,6 @@ def init_db():
             created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
         );
 
-        CREATE TABLE IF NOT EXISTS sheets_item_seed (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sheets_key TEXT NOT NULL UNIQUE,
-            item_id INTEGER,
-            tab TEXT NOT NULL DEFAULT '',
-            row_number INTEGER,
-            done_col INTEGER,
-            title_col INTEGER,
-            title TEXT NOT NULL DEFAULT '',
-            written_back INTEGER NOT NULL DEFAULT 0,
-            seeded_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        );
-
         CREATE TABLE IF NOT EXISTS yearly_review (
             id               INTEGER PRIMARY KEY AUTOINCREMENT,
             year             INTEGER NOT NULL UNIQUE,
@@ -313,66 +298,11 @@ def init_db():
         );
 
 
-        -- Nightly journal (filled on the sleep-QR phone form, mirrored here).
-        -- bottleneck/active_experiment are written the night BEFORE (for this
-        -- date); rating/habit_mark the night OF. All nullable — blanks are legal.
-        CREATE TABLE IF NOT EXISTS journal_day (
-            date              TEXT PRIMARY KEY,
-            bottleneck        TEXT NOT NULL DEFAULT '',
-            active_experiment TEXT NOT NULL DEFAULT '',
-            rating            INTEGER CHECK(rating IS NULL OR rating BETWEEN 1 AND 7),
-            habit_mark        TEXT CHECK(habit_mark IS NULL OR habit_mark IN ('ehh','good','great')),
-            updated_at        TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        );
-
-        -- One habit per week, set when the weekly review is filed; runs from
-        -- week_start_date until the next weekly review. Rated daily via
-        -- journal_day.habit_mark.
-        CREATE TABLE IF NOT EXISTS habit_week (
-            week_start_date TEXT PRIMARY KEY,
-            habit           TEXT NOT NULL,
-            created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        );
-
-        -- Social gamification: editable point catalog + one row per logged
-        -- interaction. points = max(1, value*effort), x1.5 if structural.
-        -- Kept separate from the CRM person/interaction tables on purpose.
-        CREATE TABLE IF NOT EXISTS social_action (
-            id           INTEGER PRIMARY KEY AUTOINCREMENT,
-            label        TEXT NOT NULL UNIQUE,
-            category     TEXT NOT NULL,
-            value        INTEGER NOT NULL,
-            effort       INTEGER NOT NULL,
-            structural   INTEGER NOT NULL DEFAULT 0,
-            initiation   INTEGER NOT NULL DEFAULT 0,
-            once_per_day INTEGER NOT NULL DEFAULT 0,
-            points       INTEGER NOT NULL,
-            active       INTEGER NOT NULL DEFAULT 1,
-            sort_order   INTEGER NOT NULL DEFAULT 0
-        );
-
-        CREATE TABLE IF NOT EXISTS social_log (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            action_id  INTEGER NOT NULL REFERENCES social_action(id),
-            date       TEXT NOT NULL,
-            points     INTEGER NOT NULL,
-            person_id  INTEGER,
-            note       TEXT NOT NULL DEFAULT '',
-            source     TEXT NOT NULL DEFAULT 'desktop',
-            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        );
     ''')
     conn.execute(
         "INSERT OR IGNORE INTO yearly_review (year, annual_theme, major_goals, created_at) VALUES (2026, NULL, NULL, '2026-01-01 20:00:00')"
     )
     conn.commit()
-    try:
-        conn.execute('SELECT once_per_day FROM social_action LIMIT 1')
-    except Exception:
-        conn.execute('ALTER TABLE social_action ADD COLUMN once_per_day INTEGER NOT NULL DEFAULT 0')
-        conn.commit()
-    _seed_social_actions(conn)
-    conn.execute("INSERT OR IGNORE INTO setting (key, value) VALUES ('social_floor', '40')")
     conn.execute("INSERT OR IGNORE INTO setting (key, value) "
                  "VALUES ('gate_streak_since', datetime('now','localtime'))")
     conn.commit()
@@ -514,6 +444,11 @@ def init_db():
         conn.execute('SELECT list_id FROM inbox_item LIMIT 1')
     except Exception:
         conn.execute('ALTER TABLE inbox_item ADD COLUMN list_id INTEGER REFERENCES ref_list(id)')
+        conn.commit()
+    try:
+        conn.execute('SELECT from_list FROM inbox_item LIMIT 1')
+    except Exception:
+        conn.execute('ALTER TABLE inbox_item ADD COLUMN from_list INTEGER')
         conn.commit()
     try:
         conn.execute('SELECT capture_key FROM inbox_item LIMIT 1')
@@ -684,51 +619,6 @@ def init_db():
             device TEXT NOT NULL
         )''')
     conn.execute('''
-        CREATE TABLE IF NOT EXISTS metric (
-            id        INTEGER PRIMARY KEY AUTOINCREMENT,
-            name      TEXT NOT NULL,
-            kind      TEXT NOT NULL DEFAULT 'scale',
-            prompt    TEXT NOT NULL DEFAULT '',
-            scale_min INTEGER NOT NULL DEFAULT 1,
-            scale_max INTEGER NOT NULL DEFAULT 7,
-            unit      TEXT NOT NULL DEFAULT '',
-            active    INTEGER NOT NULL DEFAULT 1,
-            position  INTEGER NOT NULL DEFAULT 0,
-            -- WHICH DAYS this question is asked on, in the app's one weekday
-            -- grammar ('0'=Mon … '6'=Sun; NULL = every day, see step_due_on).
-            -- A SECOND filter under the step's own days, not a copy of them:
-            -- the step decides whether the routine asks anything today, this
-            -- decides whether THIS question is one of the things it asks.
-            days_of_week TEXT
-        )''')
-    conn.execute('''
-        CREATE TABLE IF NOT EXISTS metric_step (
-            metric_id INTEGER NOT NULL REFERENCES metric(id),
-            step_id   INTEGER NOT NULL REFERENCES flow_step(id),
-            PRIMARY KEY (metric_id, step_id)
-        )''')
-    conn.execute('''
-        CREATE TABLE IF NOT EXISTS metric_entry (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            date       TEXT NOT NULL,
-            metric_id  INTEGER NOT NULL REFERENCES metric(id),
-            step_id    INTEGER NOT NULL,
-            value_num  REAL,
-            value_text TEXT,
-            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-            UNIQUE (date, metric_id, step_id)
-        )''')
-    try:
-        conn.execute('SELECT days_of_week FROM metric LIMIT 1')
-    except Exception:
-        conn.execute('ALTER TABLE metric ADD COLUMN days_of_week TEXT')
-        conn.commit()
-    try:
-        conn.execute('SELECT options FROM metric LIMIT 1')
-    except Exception:
-        conn.execute("ALTER TABLE metric ADD COLUMN options TEXT NOT NULL DEFAULT ''")
-        conn.commit()
-    conn.execute('''
         CREATE TABLE IF NOT EXISTS tag_daily (
             tag TEXT PRIMARY KEY
         )''')
@@ -753,59 +643,6 @@ def init_db():
             position   INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
         )''')
-    conn.execute('''
-        CREATE TABLE IF NOT EXISTS social_axis_level (
-            id       INTEGER PRIMARY KEY AUTOINCREMENT,
-            axis     TEXT NOT NULL,
-            label    TEXT NOT NULL,
-            position INTEGER NOT NULL DEFAULT 0,
-            rating   INTEGER,
-            UNIQUE (axis, label)
-        )''')
-    conn.execute('''
-        CREATE TABLE IF NOT EXISTS social_rep (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            date       TEXT NOT NULL,
-            family     TEXT NOT NULL,
-            levels     TEXT NOT NULL DEFAULT '{}',
-            price      INTEGER NOT NULL,
-            planned    INTEGER NOT NULL DEFAULT 0,
-            person     TEXT NOT NULL DEFAULT '',
-            pre_rating INTEGER,
-            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        )''')
-    conn.execute('''
-        CREATE TABLE IF NOT EXISTS social_spec (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            date       TEXT NOT NULL,
-            family     TEXT NOT NULL,
-            levels     TEXT NOT NULL DEFAULT '{}',
-            person     TEXT NOT NULL DEFAULT '',
-            opener     TEXT NOT NULL DEFAULT '',
-            price      INTEGER NOT NULL,
-            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        )''')
-    try:
-        conn.execute('SELECT id FROM social_spec LIMIT 1')
-    except Exception:
-        conn.execute('ALTER TABLE social_spec RENAME TO social_spec_v1')
-        conn.execute('''
-            CREATE TABLE social_spec (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                date       TEXT NOT NULL,
-                family     TEXT NOT NULL,
-                levels     TEXT NOT NULL DEFAULT '{}',
-                person     TEXT NOT NULL DEFAULT '',
-                opener     TEXT NOT NULL DEFAULT '',
-                price      INTEGER NOT NULL,
-                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-            )''')
-        conn.execute('''INSERT INTO social_spec
-                        (date, family, levels, person, opener, price, created_at)
-                        SELECT date, family, levels, person, opener, price, created_at
-                        FROM social_spec_v1''')
-        conn.execute('DROP TABLE social_spec_v1')
-        conn.commit()
     conn.execute('''
         CREATE TABLE IF NOT EXISTS qr_node (
             id                     INTEGER PRIMARY KEY,
@@ -1119,8 +956,6 @@ def init_db():
         conn.commit()
     _migrate_time_presets(conn)
     _repair_time_preset_conversion(conn)
-    _migrate_journal_metrics(conn)
-    _migrate_journal_prompts(conn)
     _adopt_gate_schedules(conn)
     _migrate_easing_pendings(conn)
     _migrate_utc_stamps(conn)
@@ -1206,36 +1041,6 @@ def init_db():
     _horizon_docs_to_markdown(conn)
     _flatten_subareas(conn)
     conn.executescript('''
-        CREATE TABLE IF NOT EXISTS habit_experiment (
-            id           INTEGER PRIMARY KEY AUTOINCREMENT,
-            content      TEXT NOT NULL,
-            started_on   TEXT NOT NULL,
-            status       TEXT NOT NULL DEFAULT 'running',
-            resolution   TEXT,
-            resolved_on  TEXT,
-            outcome      TEXT,
-            evaluated_on TEXT,
-            created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        );
-        CREATE TABLE IF NOT EXISTS habit (
-            id            INTEGER PRIMARY KEY AUTOINCREMENT,
-            content       TEXT NOT NULL,
-            started_on    TEXT NOT NULL,
-            status        TEXT NOT NULL DEFAULT 'forming',
-            verdict       TEXT,
-            ended_on      TEXT,
-            experiment_id INTEGER,
-            created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-        );
-        CREATE TABLE IF NOT EXISTS habit_day (
-            habit_id INTEGER NOT NULL,
-            date     TEXT NOT NULL,
-            mark     TEXT CHECK(mark IS NULL OR mark IN ('ehh','good','great')),
-            effort   TEXT CHECK(effort IS NULL OR effort IN ('auto','deliberate')),
-            PRIMARY KEY (habit_id, date)
-        );
-    ''')
-    conn.executescript('''
         CREATE TABLE IF NOT EXISTS change_request (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             title       TEXT NOT NULL,
@@ -1259,6 +1064,5 @@ def init_db():
             created_at  TEXT NOT NULL
         );
     ''')
-    _seed_social_axes(conn)
     conn.commit()
     conn.close()

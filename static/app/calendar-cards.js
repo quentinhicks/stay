@@ -117,7 +117,7 @@ function showBlockHover(el) {
     document.body.appendChild(tip);
   }
   const r = el.getBoundingClientRect();
-  const sc = el.closest(".wk-scroll, #right-panel, #cg-list");
+  const sc = el.closest(".wk-scroll, #cg-list");
   const floor = sc ? sc.getBoundingClientRect().top : 0;
   const color = el.style.getPropertyValue("--block-color") || el.style.getPropertyValue("--ev-color");
   const solid = el.classList.contains("wk-ev") || el.classList.contains("wk-plan") || el.classList.contains("wk-frame") || el.classList.contains("cg-group");
@@ -350,6 +350,34 @@ function wkCardSelect(id) {
   wkCardRows().forEach(r => r.classList.toggle("eg-row-sel", r.dataset.id === String(id)));
 }
 
+function wkCardPlace() {
+  const t = calWeek.taskPop;
+  if (t.isGroup) return {
+    from: {
+      group: t.groupId
+    },
+    own: `[data-group="${t.groupId}"]`
+  };
+  if (t.isPlan) return {
+    from: {
+      date: t.obj.slice("plan:".length),
+      line: t.line
+    },
+    own: `[data-sel="${t.sel}"]`
+  };
+  return {
+    from: {
+      date: t.date,
+      minute: t.minute
+    },
+    own: t.evKey ? ".wk-ev" : `[data-obj="${t.obj}"][data-date="${t.date}"][data-occ-min="${t.minute}"]`
+  };
+}
+
+function wireCardDrag() {
+  wkCardRows().forEach(wireTodoDrag);
+}
+
 function wkCardItem(id) {
   return engageView.allItems.find(i => i.id === id) || apiGet(`/api/inbox/${id}`, null).then(it => it && it.id ? it : null);
 }
@@ -381,7 +409,7 @@ escRung(23.5, () => {
 
 const TODO_ROW_HOLD = "#cal-week .wk-task-pop .ref-row[data-id], #cal-groups .cg-task[data-id]";
 
-const TODO_ROW_RIGHT = `${TODO_ROW_HOLD}, #cal-week .wk-task[data-id], #cal-week .wk-trow[data-id], ` + "#engage-body .eg-pool-item[data-id], #cg-todos .eg-pool-item[data-id], #tab-lists .ref-row[data-item]";
+const TODO_ROW_RIGHT = `${TODO_ROW_HOLD}, ` + "#engage-body .eg-pool-item[data-id], #cg-todos .eg-pool-item[data-id], #tab-lists .ref-row[data-item]";
 
 window.addEventListener("contextmenu", e => {
   const row = !calSwap.src && e.target.closest && e.target.closest(pickByFinger ? TODO_ROW_HOLD : TODO_ROW_RIGHT);
@@ -406,26 +434,31 @@ window.addEventListener("contextmenu", e => {
     return;
   }
   const inGroup = row.closest(".cg-group[data-group]");
-  const g = inGroup && (state.groups || []).find(x => String(x.id) === inGroup.dataset.group);
-  const task = g && g.tasks.find(t => t.id === id);
+  const {from: from} = inGroup ? {
+    from: {
+      group: parseInt(inGroup.dataset.group)
+    }
+  } : wkCardPlace();
+  const text = row.querySelector(".cg-task-text, .ref-text").textContent;
   openObjectMenu(e.clientX, e.clientY, null, null, [ {
     label: "Clarify…",
     run: clarify
-  }, ...task ? [ {
+  }, {
     label: "Done",
     run: async () => {
-      if (await undoableDelete(id, `completed "${task.text}"`)) await refreshGroups();
+      if (!inGroup) {
+        const box = document.querySelector(`#cal-week [data-task-done="${id}"]`);
+        if (box) box.click();
+      } else if (await undoableDelete(id, `completed "${text}"`)) await refreshGroups();
     }
   }, {
-    label: "Take out of this grouping",
-    run: () => undoableGroupUntask(g, task, null)
-  } ] : [ {
-    label: "Done",
-    run: () => {
-      const box = document.querySelector(`#cal-week [data-task-done="${id}"]`);
-      if (box) box.click();
-    }
-  } ] ]);
+    label: from.group ? "Take out of this grouping" : "Back to ungrouped to-dos",
+    run: () => undoableTodoMove([ {
+      id: id,
+      text: text,
+      from: from
+    } ], {})
+  }, ...calSelVerb(row) ]);
 }, true);
 
 function wkCardVerbs(t) {
@@ -504,7 +537,6 @@ async function wkChangeBlock(t, catKey) {
     label: rep.label,
     color: rep.color,
     area_id: rep.area_id || null,
-    domain_id: rep.domain_id || null,
     location_id: rep.location_id || null,
     description: rep.description || ""
   };
@@ -673,21 +705,31 @@ async function wkPlanTaskDone(id) {
   await refreshAfterPlanWrite();
 }
 
+function planTaskAt(lines, line) {
+  const head = lines[line - 1];
+  if (head == null || !/^\s*!{0,2}\s*\d{1,2}(:\d{2})?\s*[-–—]/.test(head)) return null;
+  let after = line - 1;
+  for (let j = line; j < lines.length; j++) {
+    if (lines[j] == null) continue;
+    if (/^\s*[*•]\s/.test(lines[j])) after = j; else if (lines[j].trim()) break;
+  }
+  return {
+    index: after + 1,
+    indent: " ".repeat(head.match(/^\s*/)[0].length + 2)
+  };
+}
+
 async function wkPlanTaskAdd(t, content) {
   const d = t.date;
   await dayPlanFlush(d);
   const p = await apiGet(`/api/day-plan/${d}`, null);
   const lines = p ? p.body.split("\n") : [];
-  const head = lines[t.line - 1];
-  if (!p || head == null || !/^\s*!?\s*\d{1,2}(:\d{2})?\s*[-–—]/.test(head)) {
+  const at = planTaskAt(lines, t.line);
+  if (!at) {
     toast("The plan changed under this card — open it again");
     return;
   }
-  let after = t.line - 1;
-  for (let j = t.line; j < lines.length; j++) {
-    if (/^\s*[*•]\s/.test(lines[j])) after = j; else if (lines[j].trim()) break;
-  }
-  lines.splice(after + 1, 0, `${" ".repeat(head.match(/^\s*/)[0].length + 2)}* ${content}`);
+  lines.splice(at.index, 0, `${at.indent}* ${content}`);
   const res = await apiSend(`/api/day-plan/${d}`, "PUT", {
     body: lines.join("\n"),
     base: p.body
@@ -697,7 +739,7 @@ async function wkPlanTaskAdd(t, content) {
     return;
   }
   const saved = await res.json();
-  const m = (saved.body.split("\n")[after + 1] || "").match(/\[([0-9a-f]{1,5})\]\s*$/i);
+  const m = (saved.body.split("\n")[at.index] || "").match(/\[([0-9a-f]{1,5})\]\s*$/i);
   const id = m ? parseInt(m[1], 16) : null;
   if (id) {
     pushUndo(`added "${content}" to ${t.name}`, async () => {

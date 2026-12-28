@@ -20,8 +20,7 @@ MIN_PASSWORD = 10
 FREE_TRIES = 5
 MAX_WAIT_S = 900
 
-OPEN_PATHS = {'/login', '/sw.js', '/manifest.webmanifest', '/api/arrival', '/api/locations/waypoints',
-              '/api/owntracks/config', '/api/owntracks/install', '/api/changes/work'}
+OPEN_PATHS = {'/login', '/sw.js', '/manifest.webmanifest', '/api/changes/work'}
 
 _lock = threading.Lock()
 _tries = {'n': 0, 'until': 0.0}

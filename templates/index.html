@@ -33,7 +33,6 @@
       <button class="tn-tab" data-nav="calendar" data-label="Calendar">Calendar</button>
       <button class="tn-tab" data-nav="map" data-label="Horizons">Horizons</button>
       <button class="tn-tab" data-nav="lists" data-label="Lists" id="tn-lists">Lists</button>
-      <button class="tn-tab hidden" data-nav="social" data-label="Social" id="tn-social">Social</button>
     </div>
     
     <div class="tn-where hidden" data-page="calendar"><div id="cal-where"></div></div>
@@ -85,29 +84,6 @@
   <div id="cal-filter-menu" class="tn-menu hidden"></div>
   <div id="cal-hits" class="tn-menu hidden"></div>
   <div id="cal-overlay" class="m-overlay hidden">
-    <div id="cal-strips">
-      <div id="deadlines-strip"></div>
-    </div>
-    
-    <div id="right-panel">
-      <div class="tl-header">
-        
-        <div class="tl-nav" id="tl-nav"></div>
-        <div class="tl-refresh-area">
-          <button class="tl-refresh-btn" id="tl-add-event">+ Event</button>
-          <button class="tl-refresh-btn" id="refresh-btn" title="Refresh the calendar feed">↻</button>
-          <span id="fetch-status"></span>
-        </div>
-      </div>
-      <div id="tl-allday-strip"></div>
-      <div id="tl-body">
-        <div id="tl-grid"></div>
-        <div id="tl-blocks-layer"></div>
-        <div id="tl-gcal-layer"></div>
-        <div id="tl-qr-layer"></div>
-        <div id="tl-current-time"></div>
-      </div>
-    </div>
     
     <div id="cal-week"></div>
     
@@ -115,29 +91,15 @@
   </div>
 
   
-  <div id="now-full" class="m-overlay hidden">
-    <div id="now-full-body"></div>
-  </div>
-
-  
-  <div id="ctx-sheet-backdrop" class="sheet-backdrop hidden"></div>
-  <div id="ctx-sheet" class="sheet pop-panel hidden"></div>
-
-  
   <div id="coach-prefs-sheet-backdrop" class="sheet-backdrop hidden"></div>
   <div id="coach-prefs-sheet" class="sheet pop-panel hidden" role="dialog" aria-label="Coach preferences"></div>
 
-  <div id="ev-sheet-backdrop" class="sheet-backdrop hidden"></div>
-  <div id="ev-sheet" class="sheet pop-panel hidden"></div>
   <div id="en-sheet-backdrop" class="sheet-backdrop hidden"></div>
   <div id="en-sheet" class="sheet pop-panel hidden"></div>
   
   <div id="dp-sheet-backdrop" class="sheet-backdrop hidden"></div>
   <div id="dp-sheet" class="sheet dock-panel hidden"></div>
 
-  
-  <div id="ex-sheet-backdrop" class="sheet-backdrop hidden"></div>
-  <div id="ex-sheet" class="sheet pop-panel hidden"></div>
 
   
   <div id="gate-pop-backdrop" class="sheet-backdrop hidden"></div>
@@ -148,20 +110,10 @@
   <div id="event-pop" class="pop-panel hidden"></div>
 
   
-  <div id="oc-sheet-backdrop" class="sheet-backdrop hidden"></div>
-  <div id="oc-sheet" class="sheet pop-panel hidden"></div>
-
-  
   <div id="tab-lists" class="m-overlay hidden">
-    
     <div id="ref-body"></div>
   </div>
 
-  <div id="tab-social" class="m-overlay hidden">
-    <div id="social-body"></div>
-  </div>
-
-  
   
   <div id="map-filter-menu" class="tn-menu hidden"></div>
   <div id="hz-menu" class="tn-menu hidden"></div>
@@ -196,14 +148,6 @@
           <div class="be-sec-desc" id="be-sec-desc"></div>
         </div>
 
-        <section class="be-section" data-betab-panel="today">
-          <div id="today-body"></div>
-        </section>
-
-        <section class="be-section" data-betab-panel="tracking">
-          <div id="tracking-body"></div>
-        </section>
-
         <section class="be-section" data-betab-panel="blocks">
           <div id="be-blocks-list" class="be-list"></div>
           
@@ -216,16 +160,10 @@
           <div id="be-ics-status" class="be-push-status"></div>
         </section>
 
-        
-        <section class="be-section" data-betab-panel="times">
-          <div id="be-times-section"></div>
-        </section>
-
         <section class="be-section" data-betab-panel="recurring">
           <div id="be-recurring-list" class="be-list"></div>
         </section>
 
-        
         <section class="be-section" data-betab-panel="occasions">
           <div id="be-occasions-list" class="be-list"></div>
         </section>
@@ -239,18 +177,17 @@
         </section>
 
         <section class="be-section" data-betab-panel="qr">
-          
-          <iframe id="gates-frame" class="gates-frame" title="Gates"></iframe>
+          <div id="gd-main">
+            <div id="gd-gates"></div>
+            <div id="gd-charges"></div>
+            <div id="gd-money"></div>
+            <div id="gd-tags"></div>
+          </div>
           <div id="be-qr-section"></div>
         </section>
 
         <section class="be-section" data-betab-panel="calendars">
           <div id="be-calendars-list" class="be-list"></div>
-        </section>
-
-        <section class="be-section" data-betab-panel="metrics">
-          
-          <div id="be-metrics-list" class="be-list"></div>
         </section>
 
         <section class="be-section" data-betab-panel="config">
@@ -301,23 +238,6 @@
               <span class="be-set-name">Timezone</span>
               <select id="tz-select" class="be-tz-select"></select>
             </div>
-            <div class="be-set-row">
-              <span class="be-set-name">NOW panel</span>
-              <button class="be-btn-secondary be-display-btn" id="panel-toggle">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <g id="panel-icon-on">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  </g>
-                  <g id="panel-icon-off" class="hidden">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
-                    <line x1="1" y1="1" x2="23" y2="23"/>
-                  </g>
-                </svg>
-                <span id="panel-toggle-label">Panel</span>
-              </button>
-            </div>
             
             <div class="be-set-row">
               <span class="be-set-name">Notification when a plan block starts</span>
@@ -333,10 +253,8 @@
   
   <div id="se-sheet-backdrop" class="sheet-backdrop hidden"></div>
   <div id="se-sheet" class="sheet pop-panel hidden"></div>
-
-  
-  <div id="sp-sheet-backdrop" class="sheet-backdrop hidden"></div>
-  <div id="sp-sheet" class="sheet pop-panel hidden"></div>
+  <div id="gd-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="gd-sheet" class="sheet pop-panel hidden" role="dialog"></div>
 
   
   <div id="global-bar"></div>
@@ -367,20 +285,18 @@
   <script src="/static/app/settings.js"></script>
   <script src="/static/app/settings-sheet.js"></script>
   <script src="/static/app/settings-kinds.js"></script>
-  <script src="/static/app/settings-gates.js"></script>
+  <script src="/static/app/gates-editor.js"></script>
+  <script src="/static/app/gates-page.js"></script>
   <script src="/static/app/settings-lists.js"></script>
   <script src="/static/app/object-menu.js"></script>
   <script src="/static/app/navigation.js"></script>
   <script src="/static/app/lists.js"></script>
   <script src="/static/app/entry-sheets.js"></script>
-  <script src="/static/app/social.js"></script>
   <script src="/static/app/coach.js"></script>
   <script src="/static/app/gate-details.js"></script>
-  <script src="/static/app/tracking.js"></script>
   <script src="/static/app/projects.js"></script>
   <script src="/static/app/horizons.js"></script>
   <script src="/static/app/projects-keys.js"></script>
-  <script src="/static/app/schedule-picker.js"></script>
   <script src="/static/app/now.js"></script>
   <script src="/static/app/photo-gates.js"></script>
   <script src="/static/app/todo-list.js"></script>

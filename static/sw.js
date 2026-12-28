@@ -20,9 +20,9 @@ const API_MS = 8e3;
 
 const GIVE_UP_MS = 3e4;
 
-const APP_PAGES = [ "coach", "now", "calendar", "horizons", "projects", "lists", "tracking", "social", "settings", "run", "clarify" ];
+const APP_PAGES = [ "coach", "now", "calendar", "horizons", "projects", "lists", "settings", "run", "clarify" ];
 
-const OWN_DOCS = [ "/panel", "/inbox" ];
+const OWN_DOCS = [ "/inbox" ];
 
 const EXTRAS = [ "/manifest.webmanifest", "/static/icon-192.png", "/static/icon-512.png" ];
 
@@ -30,7 +30,6 @@ function docKey(url) {
   const path = url.pathname;
   if (path === "/" || APP_PAGES.includes(path.split("/")[1])) return "/";
   if (OWN_DOCS.includes(path)) return path;
-  if (path === "/gates" && url.searchParams.has("embed")) return "/gates?embed=1";
   return null;
 }
 
@@ -39,7 +38,7 @@ self.addEventListener("install", event => {
     await keepDoc("/", await ask("/", {
       cache: "reload"
     }));
-    await Promise.all([ ...OWN_DOCS, "/gates?embed=1" ].map(key => ask(key, {
+    await Promise.all(OWN_DOCS.map(key => ask(key, {
       cache: "reload"
     }).then(res => keepDoc(key, res)).catch(() => {})));
     const cache = await caches.open(SHELL);

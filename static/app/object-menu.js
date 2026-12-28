@@ -2,7 +2,7 @@ const OBJECT_KINDS = {
   gate: {
     noun: "gate",
     opensLabel: "Open in Gates…",
-    opens: id => openGatesDashboard(id, calWeek.on && calWeek.objDate || viewDay()),
+    opens: id => openGatesDashboard(id),
     find: id => (state.accountabilityNodes || []).find(n => String(n.id) === String(id))
   },
   mark: {
@@ -15,10 +15,6 @@ const OBJECT_KINDS = {
     noun: "area",
     find: id => (state.areas || []).find(a => String(a.id) === String(id))
   },
-  domain: {
-    noun: "domain",
-    find: id => (state.domains || []).find(d => String(d.id) === String(id))
-  },
   location: {
     noun: "location",
     find: id => (state.locations || []).find(l => String(l.id) === String(id))
@@ -26,10 +22,6 @@ const OBJECT_KINDS = {
   block: {
     noun: "block",
     find: id => beBlockGroups().find(g => g.rows.some(r => String(r.id) === String(id)))
-  },
-  metric: {
-    noun: "metric",
-    find: async id => ((await apiGet("/api/metrics/overview", {}) || {}).metrics || []).find(m => String(m.id) === String(id))
   },
   recurring: {
     noun: "recurring task",

@@ -76,9 +76,12 @@ def leaves(items):
         yield from leaves(kids) if kids else [i]
 
 
-def block_line(it):
+def block_line(it, frames=()):
     out = {'line': it['line'], 'start': clock(it['start']), 'end': clock(it['end']),
            'label': day_plan.full_label(it)}
+    at = day_plan.places_of(frames, it['start'], it['end'])
+    if at:
+        out['during_place'] = at
     if it['gate']:
         out['photo_gate'] = 'strict' if it['strict'] else 'normal'
     if it['struck']:
@@ -86,14 +89,14 @@ def block_line(it):
     if it['tasks']:
         out['tasks'] = [{'item_id': t['id'], 'text': t['text'], 'done': t['struck']} for t in it['tasks']]
     if it['kids']:
-        out['inside'] = [block_line(k) for k in it['kids']]
+        out['inside'] = [block_line(k, frames) for k in it['kids']]
     return out
 
 
 def shown(p):
     P = day_plan.parse(p['body'])
     out = {'date': p['date'], 'body': p['body'], 'replaces_the_day': bool(p.get('replaces')),
-           'blocks': [block_line(i) for i in P['items']]}
+           'blocks': [block_line(i, P['frames']) for i in P['items']]}
     if P['frames']:
         out['places'] = [{'line': f['line'], 'start': clock(f['start']), 'end': clock(f['end']),
                           'place': f['label'],
@@ -219,6 +222,22 @@ def plan_add_block(a):
     if body is None:
         raise ToolError('that time cannot be written into the plan without changing its other lines')
     return write(p, body, reason, f'added {label} to {ymd}')
+
+
+def plan_add_place(a):
+    ymd, reason = need_date(a), need_reason(a)
+    s, e = hours(a)
+    name = ' '.join(str(a.get('place') or '').split()).lstrip('@ ').rstrip('. ')
+    if not name:
+        raise ToolError('give the place, e.g. "Plane"')
+    p = read(ymd)
+    if any((f['start'], f['end'], f['label'].lower()) == (s, e, name.lower())
+           for f in day_plan.parse(p['body'])['frames']):
+        raise ToolError(f'@ {name} already stands there, {clock(s)}-{clock(e)}')
+    body, _ = day_plan.insert_place(p['body'], s, e, name)
+    if body is None:
+        raise ToolError('those hours cannot be written as a place on that day: a place starts by 06:00 the next morning')
+    return write(p, body, reason, f'put @ {name} on {ymd}')
 
 
 def plan_rename_block(a):
@@ -371,10 +390,37 @@ def plan_remove_block(a):
         if err:
             raise ToolError(err)
         return write(p, body, reason, f'deleted {name} from {ymd}')
-    g = call('POST', '/api/plan-blocks/float', {'date': ymd, 'line': it['line']}, reason)
-    undoable(f'moved {name} to groupings', [('POST', f"/api/groups/{g['id']}/place",
-                                             {'date': ymd, 'start_min': g['from_start']})])
-    return dict(shown(read(ymd)), ok=True, grouping_id=g['id'])
+    return to_groupings(ymd, [it], reason, f'moved {name} to groupings')
+
+
+def to_groupings(ymd, its, reason, words):
+    d = call('POST', '/api/plan-blocks/float', {'date': ymd, 'blocks': [
+        {'line': i['line'], 'was': [i['start'], i['end']]} for i in its]}, reason)
+    ids = [g['id'] for g in d['groups']]
+    undoable(words, [('POST', '/api/plan-blocks/unfloat', {
+        'date': ymd, 'body': d['before'], 'base': d['after'], 'replaces': d['replaces'], 'groups': ids})],
+        {ymd: d['after']})
+    return dict(shown(read(ymd)), ok=True, grouping_ids=ids)
+
+
+def plan_to_groupings(a):
+    ymd, reason, which = need_date(a), need_reason(a), a.get('which')
+    named = a.get('blocks') or []
+    if which not in ('these', 'rest') or not isinstance(named, list) or not all(isinstance(b, dict) for b in named) \
+            or (which == 'these' and not named):
+        raise ToolError('which is these (the blocks named) or rest (all but them); blocks is a list of {line, start}, '
+                        'from plan_view')
+    p = read(ymd)
+    its = [block(p, b) for b in named]
+    if which == 'rest':
+        pairs = {i['line']: i for i, _ in day_plan.walk(day_plan.parse(p['body'])['items'])}
+        keep = {k['line'] for i in its for k, _ in day_plan.walk([i])}
+        now = (datetime.now() - datetime.fromisoformat(ymd)).total_seconds() // 60
+        its = [pairs[ln] for ln in day_plan.rest_of(p['body'], keep, now)]
+        if not its:
+            raise ToolError('nothing is left of that day but what stays: a block that is over stays, and so does a '
+                            'photo gate that has opened')
+    return to_groupings(ymd, its, reason, f'moved {len(its)} of the blocks of {ymd} to groupings')
 
 
 def group_line(g):
@@ -485,7 +531,7 @@ def task_find(a):
     take(call('GET', '/api/inbox'), 'captured, not clarified yet')
     take(call('GET', '/api/inbox/deferred'), lambda r: f"comes back on {r['defer_until']}")
     for l in call('GET', '/api/ref'):
-        take(l['items'], f"the list {l['name']}")
+        take([i for i in l['items'] if not i.get('sent_to')], f"the list {l['name']}")
     for g in call('GET', '/api/groups'):
         take([dict(id=t['id'], content=t['text']) for t in g['tasks']], f"the grouping {g['label']} [{g['id']}]")
     today = call('GET', '/api/gates/day')['date']
@@ -499,7 +545,7 @@ def task_find(a):
 
 
 FIELDS = {'text': 'content', 'notes': 'notes', 'due': 'deadline', 'show_on': 'defer_until',
-          'area_id': 'area_id', 'domain_id': 'domain_id', 'tags': 'tags', 'waiting_on': 'waiting_on',
+          'area_id': 'area_id', 'tags': 'tags', 'waiting_on': 'waiting_on',
           'chase_on': 'chase_on', 'after_item_id': 'after_id'}
 
 
@@ -514,8 +560,6 @@ def fields(a):
         if said == 'text' and not str(v or '').strip():
             raise ToolError('text cannot be blank')
         out[col] = v or ('' if said in ('notes', 'tags') else None)
-    if out.get('area_id') and out.get('domain_id'):
-        raise ToolError('an item is filed under an area OR a domain, not both')
     return out
 
 
@@ -701,37 +745,59 @@ def place(item_id, to, a, spot, reason, keep=None, was=None):
 
 
 def task_move(a):
-    reason, i, to = need_reason(a), one_item(a), a.get('to')
+    reason, to = need_reason(a), a.get('to')
+    ids = a.get('item_ids') or [a.get('item_id')]
+    if not isinstance(ids, list) or len(set(map(str, ids))) != len(ids):
+        raise ToolError('item_ids is a list of different item_ids')
+    its = [one_item({'item_id': i}) for i in ids]
     if to not in PLACES:
         raise ToolError(f'to is one of {", ".join(PLACES)}')
-    if i.get('kind') == 'project' and to in ('todo', 'list', 'grouping', 'plan', 'time'):
+    if any(i.get('kind') == 'project' for i in its) and to in ('todo', 'list', 'grouping', 'plan', 'time'):
         raise ToolError('that is a project. Its actions go on days; a whole project goes to a list with '
                         'POST /api/inbox/<id>/to-list')
     spot = place_check(a, to)
-    snap = snapshot(i['id'])
-    if to == 'plan' and any(t['id'] == i['id'] for t in spot[1]['tasks']):
-        return {'ok': True, 'note': 'it is already under that block'}
-    days = {q['date'] for q in snap['placements']} | ({spot[0]['date']} if to == 'plan' else
-                                                      {spot[0]} if to == 'time' else set())
+    if to == 'plan':
+        its = [i for i in its if not any(t['id'] == i['id'] for t in spot[1]['tasks'])]
+        if not its:
+            return {'ok': True, 'note': 'it is already under that block'}
+    snaps = [snapshot(i['id']) for i in its]
+    days = {q['date'] for snap in snaps for q in snap['placements']} | (
+        {spot[0]['date']} if to == 'plan' else {spot[0]} if to == 'time' else set())
     before = {d: read(d)['body'] for d in days}
 
     def back():
         after = {d: read(d)['body'] for d in days}
-        return after, [('POST', '/api/inbox/restore', snap)] + [
+        return after, [('POST', '/api/inbox/restore', snap) for snap in reversed(snaps)] + [
             ('PUT', f'/api/day-plan/{d}', {'body': before[d], 'base': after[d]})
             for d in sorted(days) if before[d] != after[d]]
     try:
-        place(i['id'], to, a, spot, reason, was=i.get('status'))
+        for n, i in enumerate(its):
+            if n and to == 'plan':
+                spot = same_block(*spot)
+            place(i['id'], to, a, spot, reason, was=i.get('status'))
     except ToolError:
         for method, path, body in back()[1]:
             call(method, path, body, reason)
         raise
     after, sends = back()
-    undoable(f"moved \"{i['content']}\"", sends, {d: b for d, b in after.items() if b != before[d]})
-    res = {'ok': True, 'item': brief(call('GET', f"/api/inbox/{i['id']}"))}
+    undoable(f"moved \"{its[0]['content']}\"" if len(its) == 1 else f'moved {len(its)} to-dos', sends,
+             {d: b for d, b in after.items() if b != before[d]})
+    now = [brief(call('GET', f"/api/inbox/{i['id']}")) for i in its]
+    res = {'ok': True, 'item': now[0]} if len(now) == 1 else {'ok': True, 'items': now}
     if to == 'plan':
         res['plan'] = shown(read(spot[0]['date']))
     return res
+
+
+def same_block(p, own):
+    p = read(p['date'])
+    P = day_plan.parse(p['body'])
+    key = lambda i: (bool(i.get('frame')), i['start'], i['end'], i.get('title'), i.get('loc'), i.get('indent'))
+    near = sorted((i for i in [b for b, _ in day_plan.walk(P['items'])] + P['frames'] if key(i) == key(own)),
+                  key=lambda i: abs(i['line'] - own['line']))
+    if not near:
+        raise ToolError('that block changed meanwhile. Read plan_view again.')
+    return p, near[0]
 
 
 DATE = {'type': 'string', 'description': 'YYYY-MM-DD, the one day it is about'}
@@ -752,8 +818,7 @@ YMD = lambda said: {'type': 'string', 'description': f'YYYY-MM-DD, {said}'}
 ITEM_FIELDS = {
     'text': {'type': 'string'}, 'notes': {'type': 'string', 'description': 'markdown; replaces the notes'},
     'due': YMD('its due date; null clears it'), 'show_on': YMD('hidden until that day; null clears it'),
-    'area_id': {'type': 'integer', 'description': 'GET /api/areas; not with domain_id'},
-    'domain_id': {'type': 'integer', 'description': 'GET /api/domains; not with area_id'},
+    'area_id': {'type': 'integer', 'description': 'GET /api/areas; null unfiles'},
     'tags': {'type': 'string', 'description': 'space-separated, replaces them all: p1 p2 p3 (priority), 5m 15m 45m 2h '
                                               '(estimate), multitask, or a place, time or device tag of his'},
     'waiting_on': {'type': 'string'}, 'chase_on': YMD('when to chase it'),
@@ -794,6 +859,14 @@ TOOLS = {
                                       'description': 'to-dos that do not exist yet, written under it'},
                         'photo_gate': GATE, 'allow_overlap': OVERLAP, 'reason': REASON},
                        ['date', 'start', 'end', 'label', 'reason']),
+    'plan_add_place': (plan_add_place, 'Write where he will be, the "11-13. @ Plane" line of a plan: a flight, a train, '
+                       'a class to sit in, a library afternoon. It is the setting, not the activity, and takes no '
+                       'hours: what he does there goes in ordinary blocks over the same hours (plan_add_block, '
+                       'grouping_place). For a calendar event give its exact start and end: the event is then drawn '
+                       'as this place instead of as a box over those blocks.',
+                       {'date': DATE, 'start': TIME, 'end': TIME,
+                        'place': {'type': 'string', 'description': 'a short name, without the @: "Plane", "Library"'},
+                        'reason': REASON}, ['date', 'start', 'end', 'place', 'reason']),
     'plan_change_hours': (plan_change_hours, 'Give a plan block new hours: longer, shorter, earlier or later that day. '
                           'Blocks after it are pushed later only as far as they must be; the ones before it never move.',
                           {'date': DATE, 'line': LINE, 'start': START, 'new_start': TIME, 'new_end': TIME,
@@ -824,8 +897,17 @@ TOOLS = {
                            'to': {'type': 'string', 'enum': ['groupings', 'delete']},
                            'with_blocks_inside': {'type': 'boolean', 'description': 'delete one that holds blocks'},
                            'reason': REASON}, ['date', 'line', 'start', 'to', 'reason']),
+    'plan_to_groupings': (plan_to_groupings, 'Take several blocks off a day into groupings at once, tasks and all, '
+                          'nested ones too: the ones named (which=these), or the rest of the day, all but the ones '
+                          'named (which=rest; with none named, everything still to end). A block holding blocks '
+                          'becomes a grouping for each. One undo.',
+                          {'date': DATE, 'which': {'type': 'string', 'enum': ['these', 'rest']},
+                           'blocks': {'type': 'array', 'items': {
+                               'type': 'object', 'properties': {'line': LINE, 'start': START},
+                               'required': ['line', 'start']}},
+                           'reason': REASON}, ['date', 'which', 'reason']),
     'plan_write': (plan_write, "Write a day's whole plan as text, for what the other plan_ tools do not do: a new "
-                   'day written at once, nesting, an "@ place" line, crossing lines out. The grammar is in app_guide '
+                   'day written at once, nesting, changing or removing an "@ place" line, crossing lines out. The grammar is in app_guide '
                    '(topic plan). KEEP every [id] at the end of a * line: it is the to-do. Crossing out a * line '
                    'finishes that to-do.',
                    {'date': DATE, 'body': {'type': 'string', 'description': 'all of it; blank clears the plan'},
@@ -857,9 +939,11 @@ TOOLS = {
                  dict(ITEM_FIELDS, to=dict(TO, enum=['inbox'] + list(PLACES)), **WHERE, reason=REASON),
                  ['text', 'to', 'reason']),
     'task_move': (task_move, 'Move a to-do to another place: onto a block, between blocks and days, into or out of a '
-                  'grouping, a project or a list, to someday, or back to the to-do list. It leaves where it was.',
-                  dict({'item_id': ITEM, 'to': TO}, **WHERE, waiting_on=ITEM_FIELDS['waiting_on'],
-                       chase_on=ITEM_FIELDS['chase_on'], reason=REASON), ['item_id', 'to', 'reason']),
+                  'grouping, a project or a list, to someday, or back to the to-do list. It leaves where it was. '
+                  'Several to one place with item_ids: all or none, one undo.',
+                  dict({'item_id': ITEM, 'item_ids': {'type': 'array', 'items': {'type': 'integer'},
+                                                      'description': 'instead of item_id, in order'}, 'to': TO}, **WHERE, waiting_on=ITEM_FIELDS['waiting_on'],
+                       chase_on=ITEM_FIELDS['chase_on'], reason=REASON), ['to', 'reason']),
     'task_update': (task_update, "Change a to-do or project where it stands: words, notes, dates, area, tags, its dot.",
                     dict({'item_id': ITEM}, **ITEM_FIELDS,
                          dotted={'type': 'boolean', 'description': 'its dot on the to-do list: chosen, not done'},

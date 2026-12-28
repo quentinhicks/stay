@@ -149,8 +149,8 @@ function renderCalGroups() {
 
 function renderCalTodos() {
   const now = new Date;
-  const {placedIds: placedIds, routineAreaIds: routineAreaIds} = engageDayRows(now, wallDay(), now, true, isoMin);
-  const {pool: pool, currentId: currentId} = engageTodoList(nowMinute(), placedIds, routineAreaIds);
+  const {placedIds: placedIds} = engageDayRows(now, wallDay(), now, true, isoMin);
+  const {pool: pool, currentId: currentId} = engageTodoList(nowMinute(), placedIds);
   const handle = document.querySelector("#cal-groups .cg-handle-text");
   if (handle) {
     const n = (state.groups || []).filter(g => !g.placed).length;
@@ -163,12 +163,14 @@ function renderCalTodos() {
     wireTodoRow(row);
     wireTodoDrag(row);
   });
+  paintCalSel();
   egCursorSync();
 }
 
 function calGroupsHold(filing) {
   const host = document.getElementById("cal-groups");
   const list = document.getElementById("cg-list");
+  if (!list) return () => {};
   const top = list.scrollTop;
   host.style.gridTemplateRows = getComputedStyle(host).gridTemplateRows;
   if (filing) host.classList.add("cg-filing");
@@ -224,114 +226,206 @@ function wireTodoDrag(row) {
     holdMenu: true,
     start(e) {
       if (e.pointerType === "mouse" && e.button !== 0) return null;
-      if (e.target.closest(".eg-check, input")) return null;
-      const id = parseInt(row.dataset.id);
-      const item = engageView.pool.find(i => i.id === id);
-      if (!item) return null;
-      const aim = dropAim("#cg-list .cg-group, #cal-week .wk-block[data-date]:not(.tl-block-cont):not(.tl-block-cancelled)");
+      if (e.target.closest(".eg-check, input, button")) return null;
+      const block = row.closest(".wk-plan");
+      if (block && calSel.has(block.dataset.sel)) return null;
+      const it = todoHeld(row);
+      if (!it) return null;
+      const once = new Map([ [ it.id, row ] ]);
+      if (calSel.has(calSelKey(row))) calSelEls().forEach(x => {
+        if (!once.has(parseInt(calSelKey(x).slice(2)))) once.set(parseInt(calSelKey(x).slice(2)), x);
+      });
+      const els = [ ...document.querySelectorAll(CAL_SEL_TODOS) ].filter(x => [ ...once.values() ].includes(x));
+      const its = els.map(todoHeld).filter(Boolean);
+      const not = its.every(x => x.own === it.own) && it.own ? `:not(${it.own})` : "";
+      const aim = dropAim([ ...its.some(x => x.own) ? [ "#cg-todos", "#cg-rest" ] : [], `#cg-list .cg-group${not}`, `#cal-week .wk-block[data-date]:not(.tl-block-cont):not(.tl-block-cancelled)${not}` ].join());
+      const ov = document.getElementById("cal-overlay");
+      const filing = !els.some(x => x.closest("#cg-list"));
       let release = null;
-      row.classList.add("eg-dragging");
+      els.forEach(x => x.classList.add("eg-dragging"));
       return {
-        carry: [ row ],
+        carry: els,
         move: (y, ev) => {
-          release = release || calGroupsHold(true);
+          if (!release) {
+            hideBlockHover();
+            release = calGroupsHold(filing);
+            ov.classList.add("cal-task-out");
+          }
           aim.move(ev);
         },
         end: async (y, ev) => {
           const to = aim.done(ev);
-          row.classList.remove("eg-dragging");
+          els.forEach(x => x.classList.remove("eg-dragging"));
+          ov.classList.remove("cal-task-out");
           if (release) release();
           if (!to) return;
-          if (to.dataset.group) await undoableTodoGroup(item, parseInt(to.dataset.group)); else await undoableTodoPlace(item, to.dataset.date, parseInt(to.dataset.occMin), to.dataset.name);
+          if (its.length > 1) clearCalSel();
+          await undoableTodoMove(its, todoPlaceOf(to));
         }
       };
     }
   });
 }
 
-function wireGroupTaskDrag(row, g) {
-  onPointerDrag(row, {
-    keepClick: true,
-    holdMenu: true,
-    start(e) {
-      if (e.pointerType === "mouse" && e.button !== 0) return null;
-      const task = g.tasks.find(t => t.id === parseInt(row.dataset.id));
-      if (!task || e.target.closest("button")) return null;
-      const aim = dropAim(`#cg-todos, #cg-rest, #cg-list .cg-group:not([data-group="${g.id}"])`);
-      let release = null;
-      row.classList.add("eg-dragging");
-      return {
-        carry: [ row ],
-        move: (y, ev) => {
-          release = release || calGroupsHold(false);
-          aim.move(ev);
-        },
-        end: async (y, ev) => {
-          const to = aim.done(ev);
-          row.classList.remove("eg-dragging");
-          if (release) release();
-          if (to) await undoableGroupUntask(g, task, to.dataset.group ? parseInt(to.dataset.group) : null);
-        }
-      };
-    }
-  });
+function todoHeld(row) {
+  const id = parseInt((row.closest("[data-id]") || row).dataset.id);
+  if (row.matches(".wk-ttext")) {
+    const el = row.closest(".wk-plan");
+    return {
+      id: id,
+      text: row.textContent,
+      from: todoPlaceOf(el),
+      own: `[data-sel="${el.dataset.sel}"]`
+    };
+  }
+  if (row.matches(".cg-task")) {
+    const group = parseInt(row.closest(".cg-group").dataset.group);
+    return {
+      id: id,
+      text: row.querySelector(".cg-task-text").textContent,
+      from: {
+        group: group
+      },
+      own: `[data-group="${group}"]`
+    };
+  }
+  if (row.matches(".ref-row")) return calWeek.taskPop && {
+    id: id,
+    text: row.querySelector(".ref-text").textContent,
+    ...wkCardPlace()
+  };
+  const item = engageView.pool.find(i => i.id === id);
+  return item && {
+    id: id,
+    text: item.content,
+    from: {}
+  };
 }
 
-function undoableGroupUntask(g, task, into) {
-  const pos = g.tasks.findIndex(t => t.id === task.id);
-  const other = into && (state.groups || []).find(x => x.id === into);
-  return groupWrite(other ? `moved "${task.text}" to ${other.label}` : `took "${task.text}" out of ${g.label}`, async () => {
-    if (into) {
-      const res = await apiSend(`/api/groups/${into}/tasks`, "POST", {
-        item_id: task.id
-      });
-      if (!res.ok) return res;
-    }
-    return apiSend(`/api/groups/${g.id}/tasks/${task.id}`, "DELETE");
-  }, async () => {
-    await apiSend(`/api/groups/${g.id}/tasks`, "POST", {
-      item_id: task.id,
-      position: pos
-    });
-    if (into) await apiSend(`/api/groups/${into}/tasks/${task.id}`, "DELETE");
-  });
+function todoPlaceOf(el) {
+  const d = el.dataset;
+  if (d.group) return {
+    group: parseInt(d.group)
+  };
+  if (!d.date) return {};
+  return d.planLine ? {
+    date: d.obj.slice("plan:".length),
+    line: parseInt(d.planLine),
+    name: d.name
+  } : {
+    date: d.date,
+    minute: parseInt(d.occMin),
+    name: d.name
+  };
 }
 
-function undoableTodoGroup(item, gid) {
-  const g = (state.groups || []).find(x => x.id === gid);
-  return groupWrite(`put "${item.content}" in ${g ? g.label : "a grouping"}`, () => apiSend(`/api/groups/${gid}/tasks`, "POST", {
-    item_id: item.id
-  }), () => apiSend(`/api/groups/${gid}/tasks/${item.id}`, "DELETE"));
+function wirePlanTaskDrag(col) {
+  col.querySelectorAll(".wk-plan .wk-trow[data-id] .wk-ttext").forEach(wireTodoDrag);
 }
 
-async function undoableTodoPlace(item, date, minute, name) {
-  const ahead = date > wallDay();
-  const was = ahead ? null : engageView.placements.find(p => p.item_id === item.id);
-  const res = await apiSend("/api/engage/placements", "POST", {
-    date: date,
-    item_id: item.id,
-    minute: minute
-  });
-  if (!res.ok) {
-    toast("Could not put it there");
+async function undoableTodoMove(its, to) {
+  const there = ({from: from}) => to.group ? from.group === to.group : to.date ? from.date === to.date && (to.line ? from.line === to.line : !from.line && from.minute === to.minute) : !from.group && !from.date;
+  const going = its.filter(i => !there(i));
+  if (!going.length) return;
+  const plan = to.line && dayPlanOf(to.date);
+  const place = plan ? {
+    ...to,
+    head: plan.body.split("\n")[to.line - 1]
+  } : to;
+  const backs = [];
+  const undo = async () => {
+    for (const f of backs.splice(0).reverse()) await f();
+  };
+  try {
+    for (const i of going) backs.push(await todoMove(i.id, i.from, place));
+  } catch (err) {
+    await undo();
+    toast(err.message);
+    await refreshAfterPlanWrite();
     return;
   }
-  if (ahead) await patchInboxItem(item.id, {
-    defer_until: date
-  });
-  pushUndo(`put "${item.content}" on ${name}`, async () => {
-    if (was) await apiSend("/api/engage/placements", "POST", {
-      date: date,
-      item_id: item.id,
-      minute: was.minute,
-      anchor: was.anchor
-    }); else await apiSend(`/api/engage/placements/${item.id}?date=${date}`, "DELETE");
-    if (ahead) await patchInboxItem(item.id, {
-      defer_until: item.defer_until || null
-    });
-    await refreshAfterUndo();
+  const g = to.group && (state.groups || []).find(x => x.id === to.group);
+  const what = going.length === 1 ? `"${going[0].text}"` : `${going.length} to-dos`;
+  pushUndo(to.group ? `put ${what} in ${g ? g.label : "a grouping"}` : to.date ? `put ${what} on ${to.name}` : `put ${what} back on the to-do list`, async () => {
+    await undo();
+    await refreshAfterPlanWrite(true);
   });
   await refreshAfterPlanWrite();
+}
+
+async function todoMove(id, from, to) {
+  const days = [ ...new Set([ from.date, to.date ].filter(Boolean)) ];
+  for (const d of days) await dayPlanFlush(d);
+  const read = () => Promise.all(days.map(d => apiGet(`/api/day-plan/${d}`, null)));
+  const [snap, before] = await Promise.all([ snapshotItem(id), read() ]);
+  if (!snap || before.includes(null)) throw new Error("Could not move that to-do");
+  const back = async after => {
+    await apiSend("/api/inbox/restore", "POST", snap);
+    for (const [n, d] of days.entries()) {
+      if (after[n] && after[n].body !== before[n].body) {
+        await apiSend(`/api/day-plan/${d}`, "PUT", {
+          body: before[n].body,
+          base: after[n].body
+        });
+      }
+    }
+  };
+  const must = async (path, method, body) => {
+    const r = await apiSendData(path, method, body);
+    if (!r.ok) throw new Error(r.data.error || "Could not move that to-do");
+  };
+  const writePlan = (d, under) => {
+    const {body: body} = before[days.indexOf(d)];
+    let line = 0;
+    if (under) {
+      const near = n => Math.abs(n - to.line);
+      line = body.split("\n").map((l, n) => (to.head == null ? n + 1 === to.line : l === to.head) && n + 1).filter(Boolean).sort((a, b) => near(a) - near(b))[0];
+    }
+    const now = !under ? planWithTask(body, id, snap.row.content) : line ? planWithTask(body, id, snap.row.content, line) : null;
+    if (now == null) throw new Error("The plan changed since. Try that again.");
+    return now === body ? null : must(`/api/day-plan/${d}`, "PUT", {
+      body: now,
+      base: body
+    });
+  };
+  const today = wallDay(), row = snap.row;
+  try {
+    if (to.group) await must(`/api/groups/${to.group}/tasks`, "POST", {
+      item_id: id
+    }); else if (to.line) await writePlan(to.date, true); else if (to.date) await must("/api/engage/placements", "POST", {
+      date: to.date,
+      item_id: id,
+      minute: to.minute
+    });
+    if (from.group) await must(`/api/groups/${from.group}/tasks/${id}`, "DELETE"); else if (from.date && from.date !== to.date) {
+      await writePlan(from.date);
+      await must(`/api/engage/placements/${id}?date=${from.date}`, "DELETE");
+    }
+    const fields = {};
+    const defer = to.date > today ? to.date : row.defer_until > today ? null : row.defer_until;
+    if (defer !== row.defer_until) fields.defer_until = defer;
+    if (!to.group && !to.date && row.on_projects) fields.on_projects = false;
+    if (Object.keys(fields).length) {
+      const r = await patchInboxItem(id, fields);
+      if (!r.ok) throw new Error("Could not move that to-do");
+    }
+  } catch (err) {
+    await back(await read());
+    throw err;
+  }
+  const after = await read();
+  return () => back(after);
+}
+
+function planWithTask(body, id, text, line) {
+  const mine = new RegExp(`^\\s*[*•]\\s.*\\[0*${id.toString(16)}\\]\\s*$`, "i");
+  const lines = body.split("\n").map(l => mine.test(l) ? null : l);
+  if (line) {
+    const at = planTaskAt(lines, line);
+    if (!at) return null;
+    lines.splice(at.index, 0, `${at.indent}* ${text} [${id.toString(16)}]`);
+  }
+  return lines.filter(l => l != null).join("\n");
 }
 
 async function groupWrite(label, run, back) {
@@ -401,18 +495,46 @@ function undoableGroupPlace(id, date, minute) {
   } ]);
 }
 
-async function undoablePlanFloat(date, line) {
-  const res = await groupWrite("moved a plan block to groupings", () => apiSend("/api/plan-blocks/float", "POST", {
-    date: date,
-    line: line
-  }), async r => {
-    const g = await r.clone().json();
-    return apiSend(`/api/groups/${g.id}/place`, "POST", {
-      date: g.from_date,
-      start_min: g.from_start
-    });
+async function undoablePlanFloat(items) {
+  const byDay = new Map;
+  items.forEach(i => byDay.set(i.date, [ ...byDay.get(i.date) || [], {
+    line: i.line,
+    ...i.end != null ? {
+      was: [ i.start, i.end ]
+    } : {}
+  } ]));
+  const done = [];
+  const undo = async () => {
+    for (const d of done.splice(0).reverse()) if (!await unfloatPlanBlocks(d)) return false;
+    return true;
+  };
+  const show = async quiet => {
+    await refreshGroups();
+    await refreshAfterPlanWrite(quiet);
+  };
+  for (const [date, blocks] of [ ...byDay ].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
+    const res = await floatPlanBlocks(date, blocks.sort((a, b) => a.line - b.line)).catch(() => null);
+    if (!res || !res.ok) {
+      await undo();
+      toast(res && res.data.error || "Could not move that to groupings");
+      await show();
+      return;
+    }
+    done.push(res.data);
+  }
+  pushUndo(items.length === 1 ? "moved a plan block to groupings" : `moved ${items.length} blocks to groupings`, async () => {
+    const back = await undo();
+    await show(true);
+    return back;
   });
-  if (res) await refreshAfterPlanWrite();
+  calSel.clear();
+  await show();
+}
+
+async function floatCalSel(items = calSelItems()) {
+  const plan = items.filter(i => i.kind === "plan");
+  if (plan.length) await undoablePlanFloat(plan);
+  if (plan.length < items.length) toast("Only blocks written in a plan go to groupings. The others stayed.");
 }
 
 function wkGhost(col, at, len, color, name) {
@@ -445,6 +567,7 @@ function wirePlanFloatDrag(col, d) {
         if (e.pointerType === "mouse" && e.button !== 0) return null;
         if (e.target.closest(".tl-block-plan[data-plan-line]") !== el) return null;
         if (calSel.has(el.dataset.sel)) return null;
+        if (e.target.closest(".wk-trow[data-id] .wk-ttext")) return null;
         const date = el.dataset.obj.slice("plan:".length);
         const len = parseInt(el.dataset.endMin) - parseInt(el.dataset.startMin);
         const grab = (e.clientY - el.getBoundingClientRect().top) / wkHourPx * 60;
@@ -471,7 +594,10 @@ function wirePlanFloatDrag(col, d) {
           end: async (y, ev) => {
             el.classList.remove("cg-floating");
             wkGhostClear();
-            if (moved && calGroupsOver(ev, true)) await undoablePlanFloat(d, parseInt(el.dataset.planLine)); else if (nest) await undoablePlanNest(date, parseInt(el.dataset.planLine), nest.minute);
+            if (moved && calGroupsOver(ev, true)) await undoablePlanFloat([ {
+              date: d,
+              line: parseInt(el.dataset.planLine)
+            } ]); else if (nest) await undoablePlanNest(date, parseInt(el.dataset.planLine), nest.minute);
           }
         };
       }
@@ -504,13 +630,18 @@ const calSel = new Map;
 
 const CAL_SEL_BLOCKS = ".wk-block[data-sel]:not(.tl-block-cont):not(.tl-block-cancelled)";
 
-const CG_CONTROLS = "#cal-groups :is(input, button, .add-zone, .cg-resize)";
+const CAL_SEL_TODOS = "#cg-todos .eg-pool-item[data-id], #cg-list .cg-task[data-id], " + "#cal-week .wk-task-pop .ref-row[data-id], #cal-week .wk-plan .wk-trow[data-id] .wk-ttext";
+
+const CG_CONTROLS = "#cal-overlay :is(.eg-check, input, button, .add-zone, .cg-resize)";
 
 function cgEl(id) {
   return document.querySelector(`#cg-list .cg-group[data-group="${id}"]`);
 }
 
 function calSelOf(el) {
+  const todo = el && el.closest(CAL_SEL_TODOS);
+  const container = todo && todo.closest(".cg-group, .wk-plan");
+  if (todo && !(container && calSel.size && !calSelTodos())) return todo;
   const grouping = el && el.closest(CG_LIT);
   if (grouping) return grouping;
   const b = el && el.closest(`#cal-week ${CAL_SEL_BLOCKS}`);
@@ -518,14 +649,26 @@ function calSelOf(el) {
   return b.dataset.obj.startsWith("plan:") && b.dataset.obj !== `plan:${b.dataset.date}` ? null : b;
 }
 
+function calSelKey(el) {
+  return el.matches(CAL_SEL_TODOS) ? `t:${el.closest("[data-id]").dataset.id}` : el.dataset.sel;
+}
+
+function calSelKind(key) {
+  return /^[gt]:/.test(key) ? key[0] : "b";
+}
+
+function calSelTodos() {
+  return [ ...calSel.keys() ].some(k => calSelKind(k) === "t");
+}
+
 function calSelMark(el) {
-  return el.dataset.group ? "grouping" : `${el.dataset.occMin}|${el.dataset.name}|${el.dataset.what}`;
+  return el.matches(CAL_SEL_TODOS) ? "to-do" : el.dataset.group ? "grouping" : `${el.dataset.occMin}|${el.dataset.name}|${el.dataset.what}`;
 }
 
 function calSelToggle(el) {
-  const grouping = !!el.dataset.group;
-  if ([ ...calSel.keys() ].some(k => k.startsWith("g:") !== grouping)) calSel.clear();
-  if (!calSel.delete(el.dataset.sel)) calSel.set(el.dataset.sel, calSelMark(el));
+  const key = calSelKey(el);
+  if ([ ...calSel.keys() ].some(k => calSelKind(k) !== calSelKind(key))) calSel.clear();
+  if (!calSel.delete(key)) calSel.set(key, calSelMark(el));
   paintCalSel();
 }
 
@@ -537,26 +680,26 @@ function clearCalSel() {
 }
 
 function calSelEls() {
-  return [ ...document.querySelectorAll(`#cal-week ${CAL_SEL_BLOCKS}, ${CG_LIT}`) ].filter(el => calSel.has(el.dataset.sel));
+  return [ ...document.querySelectorAll(`#cal-week ${CAL_SEL_BLOCKS}, ${CG_LIT}, ${CAL_SEL_TODOS}`) ].filter(el => calSel.has(calSelKey(el)));
 }
 
 function paintCalSel() {
   document.querySelectorAll("#cal-overlay .wk-ring-sel").forEach(r => r.remove());
   document.querySelectorAll("#cal-overlay .wk-selected").forEach(el => el.classList.remove("wk-selected"));
-  const live = calSelEls().filter(el => calSel.get(el.dataset.sel) === calSelMark(el));
-  const keys = new Set(live.map(el => el.dataset.sel));
+  const live = calSelEls().filter(el => calSel.get(calSelKey(el)) === calSelMark(el));
+  const keys = new Set(live.map(calSelKey));
   [ ...calSel.keys() ].forEach(k => {
     if (!keys.has(k)) calSel.delete(k);
   });
   live.forEach(el => {
     el.classList.add("wk-selected");
-    calRingHtml(el, "wk-ring-sel");
+    if (!calSelTodos()) calRingHtml(el, "wk-ring-sel");
   });
 }
 
 function calSelClick(e) {
   if (calSwap.src || justPointerDragged() || justLongPressed()) return;
-  if (!e.target.closest("#cal-week .wk-scroll, #cg-list") || e.target.closest(`.wk-gate, ${CG_CONTROLS}`)) return;
+  if (!e.target.closest("#cal-week .wk-scroll, #cg-list, #cg-todos, .wk-task-pop .ref-row") || e.target.closest(`.wk-gate, ${CG_CONTROLS}`)) return;
   const el = calSelOf(e.target);
   if (el && (e.ctrlKey || e.metaKey || calSel.size && pickByFinger)) {
     e.preventDefault();
@@ -568,7 +711,7 @@ function calSelClick(e) {
 
 function calSelVerb(b) {
   return b ? [ {
-    label: calSel.has(b.dataset.sel) ? "Take out of the selection" : "Select to move",
+    label: calSel.has(calSelKey(b)) ? "Take out of the selection" : "Select to move",
     run: () => calSelToggle(b)
   } ] : [];
 }
@@ -683,9 +826,17 @@ function wireSelDrag(col) {
         const grab = (e.clientY - el.getBoundingClientRect().top) / wkHourPx * 60;
         const dayOf = items.map(i => cols.findIndex(c => c.dataset.date === i.date));
         const inside = (v, lo, hi) => Math.max(Math.min(0, lo), Math.min(Math.max(0, hi), v));
-        let days = 0, minutes = 0;
+        let days = 0, minutes = 0, off = false;
         return {
+          carry: els,
           move: (y, ev) => {
+            off = items.some(i => i.kind === "plan") && calGroupsOver(ev);
+            if (off) {
+              wkGhostClear();
+              els.forEach(x => x.classList.add("cg-floating"));
+              days = minutes = 0;
+              return false;
+            }
             const over = cols.findIndex(c => {
               const r = c.getBoundingClientRect();
               return ev.clientX >= r.left && ev.clientX < r.right;
@@ -704,11 +855,14 @@ function wireSelDrag(col) {
                 snapped: at.snapped
               }, i.end - i.start, i.color, i.name);
             });
+            return true;
           },
           end: async (y, ev) => {
             els.forEach(x => x.classList.remove("cg-floating"));
             wkGhostClear();
-            if (ev.type !== "pointercancel" && (days || minutes)) await undoableBlocksMove(items, days, minutes);
+            calGroupsOver(ev, true);
+            if (ev.type === "pointercancel") return;
+            if (off) await floatCalSel(items); else if (days || minutes) await undoableBlocksMove(items, days, minutes);
           }
         };
       }
@@ -780,7 +934,6 @@ async function undoableBlocksMove(items, days, minutes) {
         label: s.label,
         color: s.color,
         area_id: s.area_id || null,
-        domain_id: s.domain_id || null,
         location_id: s.location_id || null,
         description: s.description || ""
       });
@@ -933,9 +1086,14 @@ function wireCalGroups(host) {
     el.querySelector('[data-cg="delete"]').addEventListener("click", () => groupDelete(g));
     el.querySelectorAll('[data-cg="untask"]').forEach(b => b.addEventListener("click", () => {
       const task = g.tasks.find(t => t.id === parseInt(b.dataset.item));
-      if (task) undoableGroupUntask(g, task, null);
+      if (task) undoableTodoMove([ {
+        ...task,
+        from: {
+          group: g.id
+        }
+      } ], {});
     }));
-    el.querySelectorAll(".cg-task").forEach(row => wireGroupTaskDrag(row, g));
+    el.querySelectorAll(".cg-task").forEach(wireTodoDrag);
     wireAddZone(el.querySelector(".add-zone"), content => groupAddTask(g, content));
     el.addEventListener("contextmenu", e => {
       if (e.target.closest("input, .add-zone")) return;

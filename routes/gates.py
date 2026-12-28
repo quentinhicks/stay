@@ -9,6 +9,7 @@ import qr_judge
 import schedule
 import storage
 from web import app, _gate_scan_url, _YMD_RE
+from storage import Refused
 
 
 def _node_payload(node, today):
@@ -120,13 +121,13 @@ def patch_accountability_node(id):
     nodes = {n['id']: n for n in storage.qr_get_nodes()}
     node = nodes.get(id)
     if not node:
-        return jsonify({'error': 'unknown node'}), 404
+        raise Refused('unknown node', 404)
 
     data = request.get_json(silent=True) or {}
     effective_from = (data.pop('effective_from', None) or
                       request.args.get('effective_from') or None)
     if effective_from and not _YMD_RE.match(effective_from):
-        return jsonify({'error': 'effective_from must be YYYY-MM-DD'}), 400
+        raise Refused('effective_from must be YYYY-MM-DD')
 
     if request.method == 'DELETE':
         if not node['active'] and not effective_from:
@@ -138,20 +139,20 @@ def patch_accountability_node(id):
         return jsonify({'pending': True, 'apply_at': at, 'effective_date': effective})
 
     if str(data.get('proof_mode') or '') == 'routine':
-        return jsonify({'error': 'routine gates are gone'}), 400
+        raise Refused('routine gates are gone')
 
     if str(data.get('proof_mode') or '') == 'tag' and node.get('proof_mode') != 'tag':
         live = [t for t in storage.qr_tags_for_node(id, active_only=True)
                 if t['uid'].upper() in ntag.load_keys()]
         if not live:
-            return jsonify({'error': 'add a tag with its keys first — a tag-only gate '
-                                     'with no live tag could never be cleared'}), 400
+            raise Refused('add a tag with its keys first — a tag-only gate '
+                          'with no live tag could never be cleared')
         bare = qr_judge.uncovered_days(dict(node, proof_mode='tag'),
                                        storage.qr_tags_for_node(id),
                                        {u.upper() for u in ntag.load_keys()})
         if bare:
-            return jsonify({'error': 'no live tag clears it on ' + qr_judge.day_names(bare)
-                                     + ' — give a tag those days first'}), 400
+            raise Refused('no live tag clears it on ' + qr_judge.day_names(bare)
+                          + ' — give a tag those days first')
     immediate, pending = qr_judge.schedule_node_patch(node, data, effective_from)
     if immediate:
         storage.qr_update_node(id, immediate)
@@ -187,7 +188,7 @@ def disable_accountability_node(id):
     data = request.get_json(silent=True) or {}
     effective_from = data.get('effective_from') or None
     if effective_from and not _YMD_RE.match(effective_from):
-        return jsonify({'error': 'effective_from must be YYYY-MM-DD'}), 400
+        raise Refused('effective_from must be YYYY-MM-DD')
     at, effective = _gate_landing(effective_from, eases=True)
     storage.qr_cancel_pending_change(id, 'active')
     storage.qr_add_pending_change(id, 'active', '0', at, effective)
@@ -204,7 +205,7 @@ def cancel_accountability_pending(id, field):
 def activate_accountability_node(id):
     node = next((n for n in storage.qr_get_nodes() if n['id'] == id), None)
     if not node:
-        return jsonify({'error': 'unknown node'}), 404
+        raise Refused('unknown node', 404)
     storage.qr_cancel_pending_change(id, 'active')
     storage.qr_cancel_pending_change(id, storage.QR_DELETE_FIELD)
     if not node['active']:
@@ -220,7 +221,7 @@ def post_accountability_override(id):
     date = d.get('date', '')
     nodes = {n['id']: n for n in storage.qr_get_nodes()}
     if id not in nodes or not _YMD_RE.match(date):
-        return jsonify({'error': 'unknown node or bad date'}), 400
+        raise Refused('unknown node or bad date')
     node = storage.qr_node_as_of(nodes[id], date) or nodes[id]
 
     if 'skipped' in d or 'hidden' in d:
@@ -233,7 +234,7 @@ def post_accountability_override(id):
             off = bool(d['skipped'])
             hidden = None if off else False
         if off and not was_off and qr_judge.override_locked(node, date):
-            return jsonify({'error': 'Locked — deadline within 24h'}), 403
+            raise Refused('Locked — deadline within 24h', 403)
         w = qr_judge.resolve_window(node, date)
         beneath = qr_judge.resolve_window(node, date, override=False)
         if off is False and (w[0], w[1], w[2] or 0) == (beneath[0], beneath[1], beneath[2] or 0):
@@ -246,12 +247,12 @@ def post_accountability_override(id):
     offset = d.get('window_end_offset_days') or 0
     if not _window_moves_freely(id, date) and qr_judge.override_locked(node, date) \
             and not qr_judge.window_tightens(node, date, (d['window_start'], d['window_end'], offset)):
-        return jsonify({'error': 'Locked — within 24h of the deadline a day can only be tightened'}), 403
+        raise Refused('Locked — within 24h of the deadline a day can only be tightened', 403)
     span = qr_judge._hhmm_min(d['window_end']) + offset * 1440 - qr_judge._hhmm_min(d['window_start'])
     if span < 0:
-        return jsonify({'error': 'A deadline cannot come before the window opens'}), 400
+        raise Refused('A deadline cannot come before the window opens')
     if span > 1440:
-        return jsonify({'error': 'A window cannot be open for more than a day'}), 400
+        raise Refused('A window cannot be open for more than a day')
     storage.qr_set_override(id, date, d['window_start'], d['window_end'], offset)
     for role in day_marks.roles_of(id):
         storage.drop_day_mark_on(role, date)
@@ -274,10 +275,10 @@ def _remove_override_locked(node, ymd, now=None):
 def delete_accountability_override(id, date):
     nodes = {n['id']: n for n in storage.qr_get_nodes()}
     if id not in nodes or not _YMD_RE.match(date):
-        return jsonify({'error': 'unknown node or bad date'}), 400
+        raise Refused('unknown node or bad date')
     existing = storage.qr_get_override(id, date)
     if not (existing and existing.get('skipped')) and _remove_override_locked(
             storage.qr_node_as_of(nodes[id], date) or nodes[id], date):
-        return jsonify({'error': 'Locked — within 24h of the deadline a day can only be tightened'}), 403
+        raise Refused('Locked — within 24h of the deadline a day can only be tightened', 403)
     storage.qr_delete_override(id, date)
     return jsonify({'ok': True})

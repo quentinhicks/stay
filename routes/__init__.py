@@ -2,7 +2,6 @@
 from . import (
     coach,
     phone,
-    sheets,
     items,
     recurring,
     areas,
@@ -12,8 +11,6 @@ from . import (
     photo_gates,
     events,
     lists,
-    journal,
-    social,
     files,
     connections,
     gates,

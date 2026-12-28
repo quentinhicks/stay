@@ -5,7 +5,6 @@ import socket
 import subprocess
 import sys
 import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,69 +28,8 @@ from routes.coach import _second_judge, _server_judge
 from routes.phone import _block_start_loop, _plan_notice_loop
 
 
-_panel_window = None
 _main_window = None
 MAIN_TITLE = 'STAY'
-
-
-@app.route('/api/panel/switch', methods=['POST'])
-def panel_switch():
-    if _panel_window and not _panel_toggled_off():
-        _panel_window.evaluate_js('npOpenSwitch()')
-    return '', 204
-
-
-@app.route('/api/panel/interrupted', methods=['POST'])
-def panel_interrupted():
-    if _panel_window and not _panel_toggled_off():
-        _panel_window.evaluate_js('npMarkInterrupted()')
-    return '', 204
-
-
-@app.route('/api/panel/hide', methods=['POST'])
-def panel_hide():
-    if _panel_window and not _panel_toggled_off():
-        _panel_window.hide()
-        threading.Timer(10, lambda: None if _panel_off() else _panel_show()).start()
-    return '', 204
-
-
-def _panel_toggled_off():
-    return storage.get_settings().get('panel_hidden') == '1'
-
-
-def _panel_off():
-    return _client_panel_hidden if _CLIENT_SERVER else _panel_toggled_off()
-
-
-_panel_pending_height = None
-
-
-def _panel_show():
-    global _panel_pending_height
-    _panel_window.show()
-    if _panel_pending_height is not None:
-        _panel_window.resize(320, _panel_pending_height)
-        _panel_pending_height = None
-
-
-@app.route('/api/panel/toggle', methods=['POST'])
-def panel_toggle():
-    hidden = not _panel_toggled_off()
-    storage.set_setting('panel_hidden', '1' if hidden else '0')
-    if _panel_window:
-        if hidden:
-            _panel_window.hide()
-        else:
-            _panel_show()
-    return jsonify({'hidden': hidden})
-
-
-@app.route('/api/panel/saved', methods=['POST'])
-def panel_saved():
-    if _main_window:
-        _main_window.evaluate_js('refreshTodoNow()')
-    return '', 204
 
 
 _privacy_on = False
@@ -106,13 +44,11 @@ def panel_privacy():
     return jsonify({'on': _privacy_on})
 
 
-def _drive_privacy(on):
+def _drive_privacy(on, but=None):
     js = 'true' if on else 'false'
     for w in (_main_window, _clarify_window, _notice_window):
-        if w:
+        if w and w is not but:
             w.evaluate_js('setPrivacy(%s)' % js)
-    if _panel_window:
-        _panel_window.evaluate_js('npSetPrivacy(%s)' % js)
 
 
 _clarify_window = None
@@ -325,11 +261,6 @@ def _app_pick(flow):
     _main_window.evaluate_js('stripPickStart(%s)' % json.dumps(flow))
 
 
-def _app_show(target):
-    if _main_window:
-        _main_window.evaluate_js('stripPickShow(%s)' % json.dumps(target))
-
-
 def _clarify_hear(msg):
     if not (_clarify_window and _clarify_shown):
         return False
@@ -520,7 +451,6 @@ def _webview_storage():
 
 
 _CLIENT_SERVER = os.environ.get('PT_SERVER', '').rstrip('/')
-_client_panel_hidden = True
 _coach = None
 
 
@@ -537,28 +467,6 @@ def _photo_emit():
 class WindowApi:
     _window = None
 
-    def toggle_panel(self):
-        global _client_panel_hidden
-        if _CLIENT_SERVER:
-            hidden = not _client_panel_hidden
-            try:
-                req = urllib.request.Request(_CLIENT_SERVER + '/api/panel/toggle', method='POST',
-                                             headers=app_key.headers(_CLIENT_SERVER))
-                with urllib.request.urlopen(req, timeout=5) as r:
-                    hidden = json.loads(r.read().decode()).get('hidden', hidden)
-            except Exception:
-                pass
-            _client_panel_hidden = hidden
-        else:
-            hidden = not _panel_toggled_off()
-            storage.set_setting('panel_hidden', '1' if hidden else '0')
-        if _panel_window:
-            if hidden:
-                _panel_window.hide()
-            else:
-                _panel_show()
-        return hidden
-
     def key_keep(self, key):
         app_key.keep(_CLIENT_SERVER or 'http://localhost:5000', str(key))
         return True
@@ -566,12 +474,7 @@ class WindowApi:
     def set_privacy(self, on):
         global _privacy_on
         _privacy_on = bool(on)
-        js = 'true' if _privacy_on else 'false'
-        if _panel_window:
-            _panel_window.evaluate_js('npSetPrivacy(%s)' % js)
-        for w in (_main_window, _clarify_window, _notice_window):
-            if w and w is not self._window:
-                w.evaluate_js('setPrivacy(%s)' % js)
+        _drive_privacy(_privacy_on, but=self._window)
         return _privacy_on
 
     def save_download(self, name, text):
@@ -609,9 +512,6 @@ class ClarifyApi(WindowApi):
     def app_pick(self, flow):
         _app_pick(flow)
 
-    def app_show(self, target):
-        _app_show(target)
-
     def clarify_hide(self):
         _clarify_hide()
 
@@ -626,28 +526,6 @@ def _remote_settings(server):
             return json.loads(r.read().decode())
     except Exception:
         return {}
-
-
-def _client_panel_read(server, settings):
-    global _client_panel_hidden
-    _client_panel_hidden = not settings or settings.get('panel_hidden') == '1'
-    if not settings:
-        threading.Thread(target=_client_panel_settle, args=(server,), daemon=True).start()
-
-
-def _client_panel_settle(server, wait=5):
-    global _client_panel_hidden
-    while not _quitting:
-        time.sleep(wait)
-        if not _client_panel_hidden:
-            return
-        settings = _remote_settings(server)
-        if settings:
-            if settings.get('panel_hidden') != '1':
-                _client_panel_hidden = False
-                if _panel_window:
-                    _panel_show()
-            return
 
 
 def _client_bridge():
@@ -684,25 +562,12 @@ def _client_bridge():
             self._proxy()
 
         def do_POST(self):
-            if self.path == '/api/panel/switch':
-                if _panel_window and not _client_panel_hidden:
-                    _panel_window.evaluate_js('npOpenSwitch()')
-                self._done()
-            elif self.path == '/api/panel/interrupted':
-                if _panel_window and not _client_panel_hidden:
-                    _panel_window.evaluate_js('npMarkInterrupted()')
-                self._done()
-            elif self.path == '/api/panel/privacy':
+            if self.path == '/api/panel/privacy':
                 global _privacy_on
                 length = int(self.headers.get('Content-Length') or 0)
                 body = json.loads(self.rfile.read(length).decode()) if length else {}
                 _privacy_on = (not _privacy_on) if body.get('on') is None else bool(body['on'])
                 _drive_privacy(_privacy_on)
-                self._done()
-            elif self.path == '/api/panel/hide':
-                if _panel_window and not _client_panel_hidden:
-                    _panel_window.hide()
-                    threading.Timer(10, lambda: None if _panel_off() else _panel_show()).start()
                 self._done()
             elif self.path == '/api/panel/clarify':
                 _clarify_toggle()
@@ -720,12 +585,6 @@ def _client_bridge():
 
     port = int(os.environ.get('PT_BRIDGE_PORT', '5000'))
     HTTPServer(('127.0.0.1', port), Bridge).serve_forever()
-
-
-def _active_monitor_origin():
-    if sys.platform != 'win32':
-        return 0, 0
-    return _work_area()[:2]
 
 
 def _work_area():
@@ -768,28 +627,6 @@ def _own_window(title):
         user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
         if pid.value == os.getpid():
             return hwnd
-
-
-def _panel_yield_to_app():
-    user32 = ctypes.windll.user32
-    HWND_TOPMOST = ctypes.c_void_p(-1)
-    KEEP_PLACE = 0x0001 | 0x0002 | 0x0010 | 0x4000
-    GWL_EXSTYLE, WS_EX_TOPMOST = -20, 0x8
-    GW_HWNDNEXT = 2
-    pid = ctypes.c_ulong()
-    ours = os.getpid()
-    while True:
-        time.sleep(0.3)
-        hwnd = _own_window('NOW')
-        if not hwnd:
-            continue
-        fg = user32.GetForegroundWindow()
-        user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
-        if pid.value != ours or fg == _own_window('Clarify'):
-            if not user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST:
-                user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, KEEP_PLACE)
-        elif fg != hwnd and user32.GetWindow(fg, GW_HWNDNEXT) != hwnd:
-            user32.SetWindowPos(hwnd, ctypes.c_void_p(fg), 0, 0, 0, 0, KEEP_PLACE)
 
 
 HS_BEGIN = '-- >>> stay hotkeys (managed — do not edit this block) >>>'
@@ -855,15 +692,6 @@ def _start_inbox_hotkeys():
                      creationflags=subprocess.CREATE_NO_WINDOW)
 
 
-class PanelApi:
-    def set_height(self, height):
-        global _panel_pending_height
-        if _panel_off():
-            _panel_pending_height = int(height)
-            return
-        self._window.resize(320, int(height))
-
-
 def _serve_scans():
     import qr_scan_server
     inner, scans = app.wsgi_app, qr_scan_server.app.wsgi_app
@@ -876,7 +704,7 @@ def _serve_scans():
 
 
 def run():
-    global _clarify_window, _coach, _gcal_window, _main_window, _notice_window, _panel_window
+    global _clarify_window, _coach, _gcal_window, _main_window, _notice_window
 
     if getattr(sys, 'frozen', False):
         try:
@@ -906,8 +734,6 @@ def run():
     if _CLIENT_SERVER:
         base = _CLIENT_SERVER
         launch_settings = _remote_settings(base)
-        _client_panel_read(base, launch_settings)
-        panel_hidden = _client_panel_hidden
         _start_inbox_hotkeys()
         threading.Thread(target=_client_bridge, daemon=True).start()
         print(f'Client mode — windows on {base}, hotkey bridge on 127.0.0.1:5000.')
@@ -930,7 +756,6 @@ def run():
         _server_judge.start()
         _second_judge.start()
         launch_settings = storage.get_settings()
-        panel_hidden = _panel_toggled_off()
 
     _coach = coach.Coach(base, _REPO_DIR, _coach_emit)
     photo_judge.PhotoJudge(base, _photo_emit).start()
@@ -947,23 +772,6 @@ def run():
         background_color='#f6f7f9' if launch_settings.get('theme') == 'light' else '#0d0d0d',
     )
     main_api._window = main_window
-    origin_x, origin_y = _active_monitor_origin()
-    panel_api = PanelApi()
-    panel_window = webview.create_window(
-        'NOW',
-        base + '/panel',
-        width=320,
-        height=84,
-        frameless=True,
-        on_top=True,
-        easy_drag=False,
-        x=origin_x + 16,
-        y=origin_y + 16,
-        js_api=panel_api,
-        hidden=panel_hidden,
-    )
-    panel_api._window = panel_window
-    _panel_window = panel_window
     _main_window = main_window
     clarify_api = ClarifyApi()
     _clarify_window = webview.create_window(
@@ -986,6 +794,12 @@ def run():
             easy_drag=False, hidden=True, js_api=notice_api)
         notice_api._window = _notice_window
 
+    if os.environ.get('QPA_HOTKEYS') and sys.platform == 'win32':
+        import capture_window
+        _capture_window = capture_window.make(launch_settings.get('theme') == 'light')
+    else:
+        _capture_window = None
+
     def _load_hidden_windows():
         global _hidden_loaded
         if _quitting:
@@ -1002,23 +816,23 @@ def run():
         if not hidden_timer:
             hidden_timer.append(threading.Timer(HIDDEN_WINDOWS_AFTER_S, _load_hidden_windows))
             hidden_timer[0].start()
-        elif _hidden_loaded and _notice_window:
-            _notice_window.evaluate_js("typeof ntInit === 'function' || location.replace('/replan')")
+        elif _hidden_loaded:
+            _clarify_window.evaluate_js("typeof openClarify === 'function' || location.replace('/clarify')")
+            if _notice_window:
+                _notice_window.evaluate_js("typeof ntInit === 'function' || location.replace('/replan')")
 
     main_window.events.loaded += _main_loaded
 
-    def _close_panel(*args):
+    def _close_others(*args):
         global _quitting
         _quitting = True
-        panel_window.destroy()
         _clarify_window.destroy()
         _gcal_window.destroy()
-        if _notice_window:
-            _notice_window.destroy()
+        for other in (_notice_window, _capture_window):
+            if other:
+                other.destroy()
 
-    main_window.events.closed += _close_panel
-    if sys.platform == 'win32':
-        threading.Thread(target=_panel_yield_to_app, daemon=True).start()
+    main_window.events.closed += _close_others
     if os.environ.get('QPA_TEST_DEBUG_PORT'):
         webview.settings['REMOTE_DEBUGGING_PORT'] = int(os.environ['QPA_TEST_DEBUG_PORT'])
     webview.start(private_mode=False, storage_path=_webview_storage())

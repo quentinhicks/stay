@@ -8,6 +8,7 @@ import claude_api
 import server_coach
 import storage
 from web import app, config, _is_assistant_write
+from storage import Refused
 
 
 _server_judge = claude_api.ServerJudge()
@@ -17,7 +18,7 @@ _second_judge = claude_api.SecondJudge()
 @app.route('/api/claude/check', methods=['POST'])
 def post_claude_check():
     if _is_assistant_write():
-        return jsonify({'error': 'Only the person checks the key'}), 403
+        raise Refused('Only the person checks the key', 403)
     error = _server_judge.test()
     return jsonify({'ok': not error, 'error': error})
 
@@ -88,7 +89,7 @@ _asks, _asks_lock = {}, threading.Lock()
 @app.route('/api/claude/next-step', methods=['POST'])
 def post_next_step():
     if _is_assistant_write():
-        return jsonify({'error': 'Only the person asks for a step'}), 403
+        raise Refused('Only the person asks for a step', 403)
     data = request.get_json(silent=True) or {}
     ask = data.get('ask')
     if not isinstance(ask, str) or not ask or len(ask) > 100:
@@ -120,22 +121,22 @@ def _next_step(data):
     if not all(isinstance(v, str) for v in said.values()) or not isinstance(turns, list) \
             or not all(isinstance(t, dict) and all(isinstance(t.get(k), str) and t[k].strip()
                                                    for k in ('text', 'step')) for t in turns):
-        return jsonify({'error': 'That is not something to answer'}), 400
+        raise Refused('That is not something to answer')
     if not said['text'].strip():
-        return jsonify({'error': 'Type something first'}), 400
+        raise Refused('Type something first')
     long = next((k for k, most in NEXT_STEP_MAX.items() if len(said[k]) > most), None)
     if long:
-        return jsonify({'error': 'That is too long to send' if long == 'text'
-                        else 'Your day is too long to send'}), 400
+        raise Refused('That is too long to send' if long == 'text'
+             else 'Your day is too long to send')
     prefs = storage.get_settings().get('coach_rules') or ''
     if len(prefs) > COACH_PREFS_MAX:
-        return jsonify({'error': 'Your Coach preferences are too long to send'}), 400
+        raise Refused('Your Coach preferences are too long to send')
     try:
         before = [(t['text'], t['step']) for t in turns[-6:]]
         got = claude_api.next_step(said['text'].strip(), said['day'], prefs.strip(), before)
         if got and got.get('act'):
             if not claude_api.key():
-                return jsonify({'error': 'Doing that from here needs a Claude API key (Settings, then Connections)'}), 503
+                raise Refused('Doing that from here needs a Claude API key (Settings, then Connections)', 503)
             done = server_coach.act(said['text'].strip(), said['day'], _inside, prefs.strip(), before)
             return jsonify(dict(done, is_step=False, done=[]))
     except claude_api.Unavailable as e:
@@ -154,7 +155,7 @@ def now_steps_route():
     data = request.get_json(silent=True) or {}
     text, more = data.get('text'), data.get('more') or ''
     if not isinstance(text, str) or not text.strip() or not isinstance(more, str) or len(text) + len(more) > 4000:
-        return jsonify({'error': 'text is required'}), 400
+        raise Refused('text is required')
     return jsonify(storage.add_now_step(text.strip(), more.strip())), 201
 
 
@@ -162,7 +163,7 @@ def now_steps_route():
 def now_step_route(id):
     is_open = (request.get_json(silent=True) or {}).get('open')
     if not isinstance(is_open, bool):
-        return jsonify({'error': 'open is true or false'}), 400
+        raise Refused('open is true or false')
     steps = storage.set_now_step(id, is_open)
     return jsonify(steps) if steps is not None else (jsonify({'error': 'no such step'}), 404)
 
@@ -176,10 +177,7 @@ def check_ins_route():
     if request.method == 'GET':
         return jsonify(storage.get_check_ins())
     data = request.get_json(silent=True) or {}
-    try:
-        got = storage.add_check_in(data.get('at'), data.get('text'))
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+    got = storage.add_check_in(data.get('at'), data.get('text'))
     return jsonify(dict(got, phone=_check_ins_phone())), 201
 
 
@@ -189,17 +187,14 @@ def check_in_route(id):
     changes = {k: data[k] for k in ('at', 'text') if k in data}
     if 'open' in data:
         if not isinstance(data['open'], bool):
-            return jsonify({'error': 'open is true or false'}), 400
+            raise Refused('open is true or false')
         changes['is_open'] = data['open']
-    try:
-        got = storage.set_check_in(id, **changes)
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+    got = storage.set_check_in(id, **changes)
     return jsonify(got) if got else (jsonify({'error': 'no such check-in'}), 404)
 
 
 @app.route('/api/check-ins/<int:id>/told', methods=['POST'])
 def check_in_told_route(id):
     if _is_assistant_write():
-        return jsonify({'error': 'Only the notification says that'}), 403
+        raise Refused('Only the notification says that', 403)
     return jsonify({'ok': storage.check_in_told(id)})

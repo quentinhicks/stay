@@ -1,173 +1,34 @@
-registerObjectVerbs("timeline-block", (kind, id, el) => {
-  if (kind !== "block" || !el.closest("#tl-qr-layer, #tl-body")) return [];
-  const dateStr = viewDay();
-  const blockEl = el.closest(".tl-block") || el;
-  return [ ...purposeItem(blockEl), {
-    label: "Cancel for today",
-    danger: true,
-    run: () => toggleBlockCancelOn(parseInt(id), dateStr, state.overrides, async () => {
-      await fetchOverridesForDate(state.currentDate);
-      renderTimeline();
-    })
-  } ];
-});
-
-function dayDragGeo() {
-  const body = document.getElementById("tl-body");
-  return {
-    start: state.view.start,
-    end: state.view.end,
-    px: () => body.getBoundingClientRect().height,
-    place: (el, s, e) => {
-      el.style.top = `${Math.max(0, minutesToViewPercent(s))}%`;
-      el.style.height = `${Math.min(100, minutesToViewPercent(e)) - Math.max(0, minutesToViewPercent(s))}%`;
-    },
-    overrides: () => state.overrides,
-    dropped: async (blockId, dateStr, data) => {
-      const idx = state.overrides.findIndex(o => o.block_id === blockId && o.date === dateStr);
-      if (idx !== -1) state.overrides[idx] = data; else state.overrides.push(data);
-      await fetchOverridesForDate(state.currentDate);
-    },
-    repaint: () => renderTimeline()
+function wireSpanDrag(bar, el, g, o) {
+  const origStart = parseInt(el.dataset.startMin);
+  const origEnd = parseInt(el.dataset.endMin);
+  const span = g.end - g.start;
+  const modeAt = e => {
+    const r = bar.getBoundingClientRect();
+    const touch = e.pointerType !== "mouse";
+    if (touch && r.height < 36) return "move";
+    const edge = touch ? r.height / 3 : 10;
+    return e.clientY - r.top < edge ? "start" : r.bottom - e.clientY < edge ? "end" : "move";
   };
-}
-
-function initBlockBarDrag(layer, dateStr, geo) {
-  const g = geo || dayDragGeo();
-  layer.querySelectorAll(".tl-block:not(.tl-block-cont):not(.tl-block-cancelled):not(.tl-block-plan) .tl-block-bar").forEach(bar => {
-    const blockEl = bar.parentElement;
-    const blockId = parseInt(blockEl.dataset.blockId);
-    const dayBlockId = parseInt(blockEl.dataset.dayBlockId);
-    const origStart = parseInt(blockEl.dataset.startMin);
-    const origEnd = parseInt(blockEl.dataset.endMin);
-    bar.addEventListener("mousemove", e => {
-      const r = bar.getBoundingClientRect();
-      const edge = e.clientY - r.top < 10 || r.bottom - e.clientY < 10;
-      bar.style.cursor = edge ? "ns-resize" : "grab";
-    });
-    bar.addEventListener("click", e => e.stopPropagation());
-    onPointerDrag(bar, {
-      holdMenu: true,
-      start(e) {
-        if (e.pointerType === "mouse" && e.button !== 0) return null;
-        if (calSel.has(blockEl.dataset.sel)) return null;
-        e.stopPropagation();
-        const span = g.end - g.start;
-        if (origEnd - origStart >= span) return null;
-        const r = bar.getBoundingClientRect();
-        const touch = e.pointerType !== "mouse";
-        const mode = touch ? r.height < 36 ? "move" : e.clientY - r.top < r.height / 3 ? "start" : r.bottom - e.clientY < r.height / 3 ? "end" : "move" : e.clientY - r.top < 10 ? "start" : r.bottom - e.clientY < 10 ? "end" : "move";
-        const startY = e.clientY;
-        const bodyPx = g.px();
-        let moved = false;
-        let curS = origStart, curE = origEnd;
-        const slop = touch ? 0 : 5;
-        const groupId = dayBlockId ? groupOfDayBlock(dayBlockId) : null;
-        function onMove(clientY, ev) {
+  bar.addEventListener("mousemove", e => {
+    const r = bar.getBoundingClientRect();
+    bar.style.cursor = e.clientY - r.top < 10 || r.bottom - e.clientY < 10 ? "ns-resize" : "grab";
+  });
+  onPointerDrag(bar, {
+    ...o.drag,
+    start(e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return null;
+      if (o.block && o.block(e)) return null;
+      e.stopPropagation();
+      if (origEnd - origStart >= span) return null;
+      const mode = modeAt(e), startY = e.clientY, bodyPx = g.px();
+      const slop = e.pointerType === "mouse" ? 5 : 0;
+      let moved = false, curS = origStart, curE = origEnd;
+      document.body.style.cursor = mode === "move" ? "grabbing" : "ns-resize";
+      return {
+        move(clientY, ev) {
           if (!moved && Math.abs(clientY - startY) < slop) return;
           moved = true;
-          if (groupId) calGroupsOver(ev);
-          const deltaMin = Math.round((clientY - startY) / bodyPx * span / 5) * 5;
-          if (mode === "move") {
-            const len = origEnd - origStart;
-            curS = Math.min(Math.max(g.start, origStart + deltaMin), g.end - len);
-            curE = curS + len;
-          } else if (mode === "start") {
-            curS = Math.min(Math.max(g.start, origStart + deltaMin), origEnd - 15);
-          } else {
-            curE = Math.max(Math.min(g.end, origEnd + deltaMin), origStart + 15);
-          }
-          g.place(blockEl, curS, curE);
-        }
-        async function onUp(clientY, ev) {
-          document.body.style.cursor = "";
-          if (groupId && moved && calGroupsOver(ev, true)) {
-            await undoableGroupFloat(groupId);
-            return;
-          }
-          if (!moved) return;
-          if (curS === origStart && curE === origEnd) {
-            g.repaint();
-            return;
-          }
-          if (dayBlockId) {
-            await undoableDayBlockMove(dayBlockId, curS, curE);
-            g.repaint();
-            return;
-          }
-          const prevOv = g.overrides().find(o => o.block_id === blockId && o.date === dateStr) || null;
-          const res = await apiSend("/api/overrides", "POST", {
-            block_id: blockId,
-            date: dateStr,
-            cancelled: false,
-            start_time: clockHHMM(curS),
-            end_time: clockHHMM(curE)
-          });
-          if (res.ok) {
-            const data = await res.json();
-            undoableBlockOverride(blockId, dateStr, prevOv, data.id, `moved "${blockEl.querySelector(".tl-block-label")?.textContent || "block"}"`);
-            await g.dropped(blockId, dateStr, data);
-          }
-          g.repaint();
-        }
-        document.body.style.cursor = mode === "move" ? "grabbing" : "ns-resize";
-        return {
-          move: onMove,
-          end: onUp
-        };
-      }
-    });
-  });
-}
-
-function initEventDrag(layer, dateOf, geo) {
-  const g = geo || dayDragGeo();
-  const surfaces = [];
-  layer.querySelectorAll(".tl-gcal-event").forEach(box => {
-    surfaces.push([ box.querySelector(".tl-ev-bar"), box, "both" ]);
-    surfaces.push([ box, box, "mouse" ]);
-  });
-  surfaces.forEach(([bar, el, inputs]) => {
-    if (!bar) return;
-    const origStart = parseInt(el.dataset.startMin);
-    const origEnd = parseInt(el.dataset.endMin);
-    const dateStr = dateOf || viewDay();
-    bar.addEventListener("mousemove", e => {
-      const r = bar.getBoundingClientRect();
-      const edge = e.clientY - r.top < 10 || r.bottom - e.clientY < 10;
-      bar.style.cursor = edge ? "ns-resize" : "grab";
-    });
-    if (inputs === "both") {
-      bar.addEventListener("click", e => e.stopPropagation());
-    } else {
-      bar.addEventListener("click", e => {
-        if (el.dataset.lpDragged === "1") {
-          e.stopPropagation();
-          e.preventDefault();
-        }
-      }, true);
-    }
-    onPointerDrag(bar, {
-      keepClick: inputs === "mouse",
-      holdMenu: inputs === "both",
-      start(e) {
-        if (e.pointerType === "mouse" && e.button !== 0) return null;
-        if (inputs === "mouse" && e.pointerType !== "mouse") return null;
-        e.stopPropagation();
-        const span = g.end - g.start;
-        if (origEnd - origStart >= span) return null;
-        const r = bar.getBoundingClientRect();
-        const touch = e.pointerType !== "mouse";
-        const mode = touch ? r.height < 36 ? "move" : e.clientY - r.top < r.height / 3 ? "start" : r.bottom - e.clientY < r.height / 3 ? "end" : "move" : e.clientY - r.top < 10 ? "start" : r.bottom - e.clientY < 10 ? "end" : "move";
-        const startY = e.clientY;
-        const bodyPx = g.px();
-        let moved = false;
-        let curS = origStart, curE = origEnd;
-        const slop = touch ? 0 : 5;
-        function onMove(clientY) {
-          if (!moved && Math.abs(clientY - startY) < slop) return;
-          moved = true;
-          el.dataset.lpDragged = "1";
+          if (o.over) o.over(ev);
           const deltaMin = Math.round((clientY - startY) / bodyPx * span / 5) * 5;
           if (mode === "move") {
             const len = origEnd - origStart;
@@ -179,22 +40,99 @@ function initEventDrag(layer, dateOf, geo) {
             curE = Math.max(Math.min(g.end, origEnd + deltaMin), origStart + 15);
           }
           g.place(el, curS, curE);
-        }
-        async function onUp() {
+        },
+        async end(clientY, ev) {
           document.body.style.cursor = "";
-          if (!moved) return;
+          if (!moved || o.over && o.over(ev, true)) return;
           if (curS === origStart && curE === origEnd) {
             g.repaint();
             return;
           }
-          await moveEvent(el.dataset.evUid, el.dataset.evStart, el.dataset.evLabel, dateStr, curS, curE);
+          await o.drop(curS, curE);
         }
-        document.body.style.cursor = mode === "move" ? "grabbing" : "ns-resize";
-        return {
-          move: onMove,
-          end: onUp
-        };
+      };
+    }
+  });
+}
+
+function initBlockBarDrag(layer, dateStr, g) {
+  layer.querySelectorAll(".tl-block:not(.tl-block-cont):not(.tl-block-cancelled):not(.tl-block-plan) .tl-block-bar").forEach(bar => {
+    const blockEl = bar.parentElement;
+    const blockId = parseInt(blockEl.dataset.blockId);
+    const dayBlockId = parseInt(blockEl.dataset.dayBlockId);
+    let groupId = null;
+    bar.addEventListener("click", e => e.stopPropagation());
+    wireSpanDrag(bar, blockEl, g, {
+      drag: {
+        holdMenu: true
+      },
+      block: () => {
+        if (calSel.has(blockEl.dataset.sel)) return true;
+        groupId = dayBlockId ? groupOfDayBlock(dayBlockId) : null;
+        return false;
+      },
+      over: (ev, dropped) => {
+        if (!groupId || !calGroupsOver(ev, dropped) || !dropped) return false;
+        undoableGroupFloat(groupId);
+        return true;
+      },
+      async drop(curS, curE) {
+        if (dayBlockId) {
+          await undoableDayBlockMove(dayBlockId, curS, curE);
+          g.repaint();
+          return;
+        }
+        const prevOv = g.overrides().find(v => v.block_id === blockId && v.date === dateStr) || null;
+        const res = await apiSend("/api/overrides", "POST", {
+          block_id: blockId,
+          date: dateStr,
+          cancelled: false,
+          start_time: clockHHMM(curS),
+          end_time: clockHHMM(curE)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          undoableBlockOverride(blockId, dateStr, prevOv, data.id, `moved "${blockEl.querySelector(".tl-block-label")?.textContent || "block"}"`);
+          await g.dropped(blockId, dateStr, data);
+        }
+        g.repaint();
       }
+    });
+  });
+}
+
+function initEventDrag(layer, dateStr, g) {
+  layer.querySelectorAll(".tl-gcal-event").forEach(el => {
+    const drop = (curS, curE) => moveEvent(el.dataset.evUid, el.dataset.evStart, el.dataset.evLabel, dateStr, curS, curE);
+    const over = (ev, dropped) => {
+      if (!dropped) el.dataset.lpDragged = "1";
+      return false;
+    };
+    const bar = el.querySelector(".tl-ev-bar");
+    if (bar) {
+      bar.addEventListener("click", e => e.stopPropagation());
+      wireSpanDrag(bar, el, g, {
+        drag: {
+          holdMenu: true
+        },
+        over: over,
+        drop: drop
+      });
+    }
+    el.addEventListener("click", e => {
+      if (el.dataset.lpDragged === "1") {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+    wireSpanDrag(el, el, g, {
+      drag: {
+        keepClick: true,
+        holdMenu: false
+      },
+      over: over,
+      drop: drop,
+      block: e => e.pointerType !== "mouse"
     });
   });
 }
@@ -252,10 +190,7 @@ async function refreshGcalEvents() {
 async function refreshExternal() {
   fetchFailed = false;
   const todayStr = wallDay();
-  const [gcalResult, sheetsResult, outcomesResult] = await Promise.allSettled([ apiSend("/api/gcal/refresh", "POST").then(r => {
-    if (!r.ok) throw new Error(r.status);
-    return r.json();
-  }), apiSend("/api/sheets/refresh", "POST").then(r => {
+  const [gcalResult, outcomesResult] = await Promise.allSettled([ apiSend("/api/gcal/refresh", "POST").then(r => {
     if (!r.ok) throw new Error(r.status);
     return r.json();
   }), fetch(`/api/accountability/outcomes?from=${localDatePlusDays(todayStr, -4)}&to=${todayStr}`).then(r => {
@@ -269,7 +204,6 @@ async function refreshExternal() {
       toast(`Not refreshed: ${failed.map(f => f.name).join(", ")}${failed.some(f => /429/.test(f.error)) ? " — Google is rate-limiting, try again in a few minutes" : ""}`);
     }
   } else fetchFailed = true;
-  if (sheetsResult.status === "rejected") console.warn("sheets refresh:", sheetsResult.reason);
   if (outcomesResult.status === "fulfilled" && Array.isArray(outcomesResult.value)) {
     state.qrOutcomes = {};
     outcomesResult.value.forEach(o => {
@@ -277,7 +211,6 @@ async function refreshExternal() {
     });
   }
   if (!fetchFailed) localStorage.setItem("lastExternalRefresh", Date.now().toString());
-  state.lastFetched = new Date;
   renderTimeline();
   refreshEngage();
   return !fetchFailed && !(gcalResult.value.failed || []).length;
@@ -292,41 +225,11 @@ document.addEventListener("keydown", e => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
   if (!currentRoute().startsWith("calendar") || !noSurfaceOver()) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
-  const prev = e.key === "ArrowLeft";
-  if (calWeek.on) {
-    e.preventDefault();
-    calStepWeek(prev ? -1 : 1);
-    return;
-  }
-  const btn = document.getElementById(prev ? "nav-prev" : "nav-next");
-  if (!btn || btn.disabled) return;
   e.preventDefault();
-  btn.click();
+  calStepWeek(e.key === "ArrowLeft" ? -1 : 1);
 });
 
 function initTimeline() {
-  document.getElementById("tl-nav").addEventListener("click", async e => {
-    const b = e.target.closest("button");
-    if (!b || b.disabled) return;
-    if (b.id === "nav-prev") {
-      if (dayOffset(state.currentDate) <= navBounds().min) return;
-      state.currentDate = new Date(state.currentDate.getTime() - 864e5);
-    } else if (b.id === "nav-next") {
-      if (dayOffset(state.currentDate) >= navBounds().max) return;
-      state.currentDate = new Date(state.currentDate.getTime() + 864e5);
-    } else if (b.id === "nav-today") {
-      state.currentDate = new Date;
-    } else return;
-    state.gateSel = null;
-    await fetchOverridesForDate(state.currentDate);
-    renderTimeline();
-  });
-  document.getElementById("refresh-btn").addEventListener("click", refreshCalendar);
-  document.getElementById("tl-add-event").addEventListener("click", openEvSheet);
-  document.getElementById("tl-body").addEventListener("click", e => {
-    if (e.target.closest(".tl-qr-line, .tl-gate-line")) return;
-    clearGateSel();
-  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     focusRefresh();
@@ -340,34 +243,13 @@ function initTimeline() {
 
 async function fetchOverridesForDate(date) {
   const dateStr = formatDateYMD(date);
-  const [overrides, segments, gates] = await Promise.all([ apiGet(`/api/overrides?date=${dateStr}`, state.overrides), apiGet(`/api/blocks/day?date=${dateStr}&all=1`, []), apiGet(`/api/gates/day?date=${dateStr}`, null) ]);
+  const [overrides, segments] = await Promise.all([ apiGet(`/api/overrides?date=${dateStr}`, state.overrides), apiGet(`/api/blocks/day?date=${dateStr}&all=1`, []) ]);
   state.overrides = overrides;
   state.viewSegments = {
     date: dateStr,
     segments: segments
   };
-  setViewGates(dateStr, gates);
   if (calPin.cat || calPin.key) paintCalPin();
-}
-
-function setViewGates(dateStr, payload) {
-  if (payload && payload.date === dateStr && Array.isArray(payload.gates)) {
-    state.viewGates = {
-      date: dateStr,
-      gates: payload.gates,
-      marks: payload.marks || {}
-    };
-  } else if (!state.viewGates || state.viewGates.date !== dateStr) {
-    state.viewGates = {
-      date: dateStr,
-      gates: [],
-      marks: {}
-    };
-  }
-}
-
-function viewGatesFor(dateStr) {
-  return state.viewGates && state.viewGates.date === dateStr ? state.viewGates.gates : [];
 }
 
 function viewSegmentsFor(dateStr) {
@@ -385,7 +267,6 @@ function segmentRow(s) {
     b: {
       id: s.block_id,
       area_id: s.area_id,
-      domain_id: s.domain_id,
       color: s.color,
       location_id: s.location_id,
       location_name: loc ? loc.name : null
@@ -419,17 +300,8 @@ async function refreshTodaySegments() {
   };
 }
 
-function detectCurrentStandardBlock() {
-  const now = new Date;
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  const projectsById = Object.fromEntries(state.areas.map(p => [ p.id, p ]));
-  const blocksById = Object.fromEntries((state.blocks || []).map(b => [ b.id, b ]));
-  for (const seg of todaySegments.segments) {
-    if (seg.area_id) {
-      const proj = projectsById[seg.area_id];
-      if (!proj || proj.type !== "standard") continue;
-    } else if (!seg.domain_id) continue;
-    if (nowMin >= seg.start && nowMin < seg.end) return blocksById[seg.block_id] || seg;
-  }
-  return null;
+function blockAreaNow() {
+  const now = nowMinute();
+  const seg = todaySegments.segments.find(s => s.area_id && now >= s.start && now < s.end);
+  return seg ? seg.area_id : null;
 }

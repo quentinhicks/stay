@@ -2,8 +2,7 @@ from datetime import date as date_cls, datetime, timedelta
 
 import recurrence
 
-from .base import get_conn, own_copy
-from .areas import filing_updates
+from .base import db, read, write, insert, update, own_copy
 
 
 RRULE_EPOCH = date_cls(2001, 1, 1)
@@ -90,114 +89,61 @@ def _md_on_or_after(md, day):
 
 def clear_stale_started():
     today = date_cls.today()
-    conn = get_conn()
-    stale = []
-    for r in conn.execute('SELECT id, started_at FROM inbox_item WHERE started_at IS NOT NULL'):
-        try:
-            stamp = datetime.fromisoformat(r['started_at'])
-        except ValueError:
-            continue
-        if stamp.tzinfo is not None:
-            stamp = stamp.astimezone()
-        if stamp.date() < today:
-            stale.append((r['id'],))
-    if stale:
-        conn.executemany('UPDATE inbox_item SET started_at = NULL WHERE id = ?', stale)
-        conn.commit()
-    conn.close()
+    with db() as conn:
+        stale = []
+        for r in conn.execute('SELECT id, started_at FROM inbox_item WHERE started_at IS NOT NULL'):
+            try:
+                stamp = datetime.fromisoformat(r['started_at'])
+            except ValueError:
+                continue
+            if stamp.tzinfo is not None:
+                stamp = stamp.astimezone()
+            if stamp.date() < today:
+                stale.append((r['id'],))
+        if stale:
+            conn.executemany('UPDATE inbox_item SET started_at = NULL WHERE id = ?', stale)
+            conn.commit()
 
 
 def seed_recurring_tasks():
     today = date_cls.today()
     today_str = today.isoformat()
-    conn = get_conn()
-    tasks = [dict(r) for r in conn.execute('SELECT * FROM recurring_task WHERE active = 1').fetchall()]
-    for t in tasks:
-        if t['last_seeded'] == today_str or not _recurring_due(t, today):
-            continue
-        live = conn.execute('SELECT 1 FROM inbox_item WHERE recurring_task_id = ?', (t['id'],)).fetchone()
-        if not live:
-            project = t.get('spawn') == 'project'
-            conn.execute(
-                '''INSERT INTO inbox_item
-                     (content, status, kind, area_id, domain_id, project_id,
-                      recurring_task_id, deadline, notes)
-                   VALUES (?, 'active', ?, ?, ?, ?, ?, ?, ?)''',
-                (t['name'], 'project' if project else 'item', t['area_id'],
-                 t['domain_id'], t['project_id'], t['id'],
-                 _md_on_or_after(t.get('deadline_md'), today), t.get('notes') or '')
-            )
-        conn.execute('UPDATE recurring_task SET last_seeded = ? WHERE id = ?', (today_str, t['id']))
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        tasks = [dict(r) for r in conn.execute('SELECT * FROM recurring_task WHERE active = 1').fetchall()]
+        for t in tasks:
+            if t['last_seeded'] == today_str or not _recurring_due(t, today):
+                continue
+            live = conn.execute('SELECT 1 FROM inbox_item WHERE recurring_task_id = ?', (t['id'],)).fetchone()
+            if not live:
+                project = t.get('spawn') == 'project'
+                conn.execute(
+                    '''INSERT INTO inbox_item
+                         (content, status, kind, area_id, project_id,
+                          recurring_task_id, deadline, notes)
+                       VALUES (?, 'active', ?, ?, ?, ?, ?, ?)''',
+                    (t['name'], 'project' if project else 'item', t['area_id'],
+                     t['project_id'], t['id'],
+                     _md_on_or_after(t.get('deadline_md'), today), t.get('notes') or '')
+                )
+            conn.execute('UPDATE recurring_task SET last_seeded = ? WHERE id = ?', (today_str, t['id']))
 
 
 def get_recurring_tasks():
-    conn = get_conn()
-    rows = conn.execute('SELECT * FROM recurring_task ORDER BY active DESC, name').fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    return read('SELECT * FROM recurring_task ORDER BY active DESC, name')
 
 
-def create_recurring_task(name, area_id, kind, days_of_week, nth, weekday, interval, anchor_date,
-                          project_id=None, spawn='item', deadline_md=None, notes=None,
-                          domain_id=None):
-    f = filing_updates(area_id, domain_id)
-    conn = get_conn()
-    cur = conn.execute(
-        '''INSERT INTO recurring_task (name, area_id, domain_id, kind, days_of_week, nth,
-                                       weekday, interval, anchor_date, project_id, spawn,
-                                       deadline_md, notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-        (name, f['area_id'], f['domain_id'], kind, days_of_week, nth, weekday, interval,
-         anchor_date, project_id,
-         'project' if spawn == 'project' else 'item', deadline_md or None, notes or None)
-    )
-    row_id = cur.lastrowid
-    conn.commit()
-    row = conn.execute('SELECT * FROM recurring_task WHERE id = ?', (row_id,)).fetchone()
-    conn.close()
-    return dict(row)
+def create_recurring_task(**fields):
+    return insert('recurring_task', **{k: fields[k] for k in RECURRING_FIELDS if k in fields})
 
 
-RECURRING_FIELDS = ('name', 'area_id', 'domain_id', 'kind', 'days_of_week', 'nth', 'weekday',
+RECURRING_FIELDS = ('name', 'area_id', 'kind', 'days_of_week', 'nth', 'weekday',
                     'interval', 'anchor_date', 'project_id', 'spawn', 'deadline_md',
                     'notes', 'active')
 
 
 def update_recurring_task(id, **fields):
-    if fields.get('area_id') or fields.get('domain_id'):
-        fields.update(filing_updates(fields.get('area_id'), fields.get('domain_id')))
-    sets, params = [], []
-    for key in RECURRING_FIELDS:
-        if key not in fields:
-            continue
-        value = fields[key]
-        if key == 'active':
-            value = 1 if value else 0
-        sets.append('%s = ?' % key)
-        params.append(value)
-    conn = get_conn()
-    if sets:
-        conn.execute('UPDATE recurring_task SET %s WHERE id = ?' % ', '.join(sets),
-                     params + [id])
-        conn.commit()
-    row = conn.execute('SELECT * FROM recurring_task WHERE id = ?', (id,)).fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return update('recurring_task', id, **{k: fields[k] for k in RECURRING_FIELDS if k in fields})
 
 
 def delete_recurring_task(id):
-    conn = get_conn()
-    conn.execute('DELETE FROM recurring_task WHERE id = ?', (id,))
-    conn.commit()
-    conn.close()
-
-
-def step_due_on(step, day):
-    rule = step.get('rrule')
-    if rule:
-        ds = step.get('dtstart')
-        return recurrence.occurs_on(rule, date_cls.fromisoformat(ds) if ds else RRULE_EPOCH, day)
-    dow = step.get('days_of_week')
-    return not dow or str(day.weekday()) in dow
+    write('DELETE FROM recurring_task WHERE id = ?', (id,))

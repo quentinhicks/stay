@@ -4,34 +4,6 @@ function clarifyTakePick(p) {
   });
 }
 
-function clarifyShowPick(target) {
-  const pk = clarifyView.picking;
-  if (!pk || pk.flow !== "project") return;
-  if (pk.inApp) {
-    const app = clarifyWindowApi();
-    if (app && app.app_show) app.app_show(target);
-    return;
-  }
-  mapRevealPick(target);
-}
-
-function stripPickShow(target) {
-  if (stripPick && stripPick.flow === "project") mapRevealPick(target);
-}
-
-function mapRevealPick(target, again) {
-  const body = document.getElementById("map-body");
-  const sel = target.projectId ? `.map-row[data-id="${target.projectId}"]` : `.mp-sec[data-sec="${target.area ? "a" + target.area : "none"}"]`;
-  const el = body && body.querySelector(sel);
-  if (!el) {
-    if (!again) setTimeout(() => mapRevealPick(target, true), 400);
-    return;
-  }
-  body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
-  el.classList.add("mp-revealed");
-  setTimeout(() => el.classList.remove("mp-revealed"), 1200);
-}
-
 function clarifyApplyPick(p) {
   if (p.flow === "list") {
     clarifyView.refPick = {
@@ -41,6 +13,10 @@ function clarifyApplyPick(p) {
     };
     clarifyListClear();
   } else if (p.flow === "project" && p.projectId) {
+    if ((clarifyView.queue[0] || {}).id === p.projectId) {
+      toast("That is the one you are filing");
+      return;
+    }
     clarifyView.projectId = p.projectId;
     clarifyView.projectName = p.projectName || "";
   } else if (p.flow === "project") clarifyPickLoose(p.area ? parseInt(p.area) : null); else if (p.group) {
@@ -75,8 +51,14 @@ function projectPick(id) {
 }
 
 function pickHere() {
-  if (clarifyView.open) return clarifyView.picking && !clarifyView.picking.inApp ? clarifyView.picking : null;
-  return stripPick;
+  if (!clarifyView.open) return stripPick;
+  const pk = clarifyView.picking;
+  if (pk) return pk.inApp ? null : pk;
+  const f = clarifyFlowMode() && CLARIFY_FLOWS.find(x => x.key === clarifyView.flow);
+  return f && f.route && currentRoute().split("/")[0] === f.route().split("/")[0] ? {
+    flow: f.key,
+    loose: true
+  } : null;
 }
 
 function pickVerb(flow, pick) {
@@ -219,21 +201,31 @@ window.addEventListener("pointerdown", e => {
 
 const CLARIFY_PICK_TARGETS = {
   calendar: "#cal-overlay .tl-block, #cal-overlay .tl-gcal-event, #cal-overlay .wk-col[data-date], " + "#cal-groups .cg-group[data-group]",
-  project: "#map-overlay .map-row-project[data-id], #map-overlay .mp-sec[data-drop-area] > .mp-sec-title, " + "#map-overlay .mp-sec[data-drop-area] > .add-zone > .add-zone-fill, #map-overlay .mp-idx[data-drop-area]",
+  project: "#map-overlay .map-row-project[data-id], #map-overlay .map-row[data-id]:not(.map-row-hit, .map-kids .map-row), " + "#map-overlay .mp-sec[data-drop-area] > .mp-sec-title, " + "#map-overlay .mp-sec[data-drop-area] > .add-zone > .add-zone-fill, #map-overlay .mp-idx[data-drop-area]",
+  list: "#tab-lists .ref-row[data-id]"
+};
+
+const CLARIFY_PLAIN_PICKS = {
+  project: "#map-overlay .map-row-project[data-id], #map-overlay .mp-sec[data-drop-area] > .mp-sec-title",
   list: "#tab-lists .ref-row[data-id]"
 };
 
 window.addEventListener("click", e => {
   const pk = pickHere();
-  if (!pk || !CLARIFY_PICK_TARGETS[pk.flow] || !(e.ctrlKey || e.metaKey || pickByFinger)) return;
-  if (e.target.closest("#clarify-sheet")) return;
-  const el = e.target.closest(CLARIFY_PICK_TARGETS[pk.flow]);
+  if (!pk || !CLARIFY_PICK_TARGETS[pk.flow] || e.target.closest("#clarify-sheet")) return;
+  const asked = e.ctrlKey || e.metaKey;
+  if (!asked && (pk.loose || pickByFinger && e.target.closest(".add-zone"))) return;
+  const plain = !asked && !pickByFinger;
+  if (plain && (e.shiftKey || !CLARIFY_PLAIN_PICKS[pk.flow] || e.target.closest("button, input, textarea, a"))) return;
+  const el = e.target.closest((plain ? CLARIFY_PLAIN_PICKS : CLARIFY_PICK_TARGETS)[pk.flow]);
   if (!el) return;
   if (pk.flow === "list") {
     const l = refView.lists.find(x => String(x.id) === el.dataset.id);
     if (!l || l.kind === "dir") return;
-    e.preventDefault();
-    e.stopPropagation();
+    if (!plain) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     clarifyTakePick({
       flow: "list",
       kind: l.kind,
@@ -245,7 +237,7 @@ window.addEventListener("click", e => {
   e.preventDefault();
   e.stopPropagation();
   if (pk.flow === "project") {
-    clarifyTakePick(el.classList.contains("map-row-project") ? projectPick(parseInt(el.dataset.id)) : {
+    clarifyTakePick(el.classList.contains("map-row") ? projectPick(parseInt(el.dataset.id)) : {
       flow: "project",
       area: el.closest("[data-drop-area]").dataset.dropArea
     });

@@ -1,31 +1,3 @@
-function handOffAvailable() {
-  return !!clarifyView.queue.length && !clarifyView.external && !clarifyView.single && !clarifyView.forRecurring && !clarifyView.forOccasion;
-}
-
-async function handOffToDevice(dev) {
-  const item = clarifyView.queue[0];
-  if (!item || clarifyView.filing || !handOffAvailable()) return;
-  const tags = ownTags(item).filter(t => !DEVICE_TAGS.includes(t)).concat([ dev ]);
-  undoablePatch(item, [ "tags" ], `sent "${item.content}" to the ${dev} inbox`);
-  await patchInboxItem(item.id, {
-    tags: tags.join(" ")
-  });
-  state.inbox = await fetch("/api/inbox").then(r => r.json()).catch(() => state.inbox);
-  const fresh = state.inbox.find(i => i.id === item.id);
-  if (fresh && !itemOnDevice(fresh, currentDevice())) {
-    clarifyView.queue.shift();
-    clarifyView.total = Math.max(clarifyView.queue.length, clarifyView.total - 1);
-    toast(`Waiting on the ${dev}`);
-  } else {
-    if (fresh) clarifyView.queue[0] = fresh;
-    toast(`Marked ${dev}`);
-  }
-  renderInbox();
-  if (!clarifyView.queue.length) clarifyView.external = true;
-  clarifyResetItem();
-  renderClarify();
-}
-
 function clarifyOwnFields() {
   const base = clarifyView.base || {};
   const own = {};
@@ -96,6 +68,7 @@ async function fileClarify(bucket, refTarget, keepActions) {
       inside = out.undo;
       if (out.actions) toast(`Deleted "${item.content}" and ${plural(out.actions, "action")}`);
     } else if (bucket === "trash" || bucket === "do") {
+      if (bucket === "do" && Object.keys(own).length) await patch(own);
       await apiSend(`/api/inbox/${item.id}`, "DELETE");
     } else if (bucket === "reference" && refTarget.kind === "list") {
       const res = await patch({

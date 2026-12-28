@@ -18,7 +18,6 @@ OVERRIDES = {
     'gtd_review': 'week_start_date',
     'gcal_event': 'start',
     'gcal_move': 'start',
-    'habit_day': 'date',
     'inbox_item': 'captured_at',
     'occasion_mint': 'date',
     'qr_tap_attempt': 'tapped_at',
@@ -112,13 +111,17 @@ def _fmt_row(cols, row):
     return ' · '.join(parts)
 
 
+def _week_start(d):
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
 def _rows_for(conn, table, cols, col, day):
     conn.row_factory = sqlite3.Row
     if table == 'flow_run':
         return _flow_run_rows(conn, day)
     if table == 'gtd_review':
         return conn.execute('SELECT * FROM gtd_review WHERE week_start_date = ?',
-                            (storage._week_start(date_cls.fromisoformat(day)),)).fetchall()
+                            (_week_start(date_cls.fromisoformat(day)),)).fetchall()
     if col in UTC_COLS:
         return conn.execute(
             f'''SELECT * FROM "{table}" WHERE date(datetime({col}, 'localtime')) = ?
@@ -128,7 +131,7 @@ def _rows_for(conn, table, cols, col, day):
 
 
 def _flow_run_rows(conn, day):
-    week = storage._week_start(date_cls.fromisoformat(day))
+    week = _week_start(date_cls.fromisoformat(day))
     return conn.execute(
         """SELECT r.*, f.name AS flow_name, COALESCE(f.period, 'day') AS flow_period
              FROM flow_run r JOIN flow f ON f.id = r.flow_id

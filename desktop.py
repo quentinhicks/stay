@@ -5,9 +5,15 @@ import re
 import runpy
 import subprocess
 import sys
+import threading
+import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import app_key
+import window_code
 
 NAME = 'STAY'
 HOME = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'STAY')
@@ -153,6 +159,67 @@ def restart(page):
     subprocess.Popen(args, env=dict(os.environ, QPA_FIRST_PAGE=page), close_fds=True)
 
 
+UPDATE_WAIT_S = 5
+
+
+def newest(server):
+    ''
+    def bring():
+        try:
+            key = app_key.stored(server, os.environ['QPA_KEY_FILE'])
+            window_code.fetch(server, HOME, {'Authorization': 'Bearer ' + key} if key else {})
+        except Exception as e:
+            print('update:', e, flush=True)
+    bringing = threading.Thread(target=bring, daemon=True)
+    bringing.start()
+    bringing.join(UPDATE_WAIT_S)
+    try:
+        return window_code.choose(HOME)
+    except OSError as e:
+        print('update:', e, flush=True)
+        return '', ''
+
+
+def showing():
+    ''
+    import ctypes
+    user, pid = ctypes.windll.user32, ctypes.c_ulong()
+    hwnd = user.FindWindowW(None, NAME)
+    if not hwnd or not user.IsWindowVisible(hwnd):
+        return False
+    user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
+def open_app(version, folder):
+    ''
+    opened = threading.Event()
+
+    def watch():
+        stood = 0
+        while stood < 5:
+            time.sleep(1)
+            stood = stood + 1 if showing() else 0
+            if stood:
+                opened.set()
+        window_code.good(HOME, version)
+
+    for name in ('app_key', 'window_code'):
+        sys.modules.pop(name, None)
+    if version:
+        sys.path.insert(0, folder)
+        threading.Thread(target=watch, daemon=True).start()
+    try:
+        runpy.run_module('app', run_name='__main__', alter_sys=True)
+    except BaseException as e:
+        fine = isinstance(e, SystemExit) and not e.code
+        if fine or not version or opened.is_set():
+            raise
+        traceback.print_exc()
+        window_code.refuse(HOME, version)
+        restart(os.environ.get('QPA_FIRST_PAGE', ''))
+
+
 def main(argv):
     if not first_here():
         return
@@ -166,9 +233,9 @@ def main(argv):
     os.makedirs(data, exist_ok=True)
     os.environ.update(PT_SERVER=server, PT_DATA_DIR=data,
                       QPA_WINDOW_DATA=os.path.join(HOME, 'webview'),
-                      QPA_KEY_FILE=os.path.join(HOME, 'keys.json'))
+                      QPA_KEY_FILE=os.path.join(HOME, 'keys.json'), QPA_HOTKEYS='1')
     os.environ.pop('PT_HEADLESS', None)
-    runpy.run_module('app', run_name='__main__', alter_sys=True)
+    open_app(*(newest(server) if getattr(sys, 'frozen', False) else ('', '')))
 
 
 if __name__ == '__main__':

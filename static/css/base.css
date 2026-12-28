@@ -23,8 +23,6 @@
   --prio-2: rgba(222, 188, 72, 0.15);
   --prio-3: rgba(76, 175, 125, 0.15);
   --overlay: rgba(0, 0, 0, 0.92);
-  --block-label: #8a8a8a;
-  --block-mix: #3a3a3a;      
   --tint: rgba(255, 255, 255, 0.06);
   --tint-faint: rgba(255, 255, 255, 0.02);
   
@@ -32,12 +30,9 @@
   --md-quote: var(--block-green);
   --md-selection: color-mix(in srgb, var(--accent) 35%, transparent);
 
-  --block-blue: #98b9dd;
   --block-green: #93cbb4;
   --block-amber: #d9b48f;
-  --block-purple: #c3a6d8;
   --block-red: #d9a3a8;
-  --block-teal: #8fc6cf;
 
   --gold: #d8cb96;
 
@@ -49,7 +44,6 @@
   --gate-missed: var(--block-red);
   --on-gate: #1a1200;
   --gate-dismissed: #1f1f1f;
-  --on-gate-dismissed: #e8e8e8;
 
   --font-ui: 'Inter', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -217,10 +211,6 @@ select option {
   border-radius: 4px;
   padding: 2px 6px;
 }
-.badge-ok { color: var(--success); border-color: var(--success); }
-.badge-bad { color: var(--danger); border-color: var(--danger); }
-.badge-wait { color: var(--accent); border-color: var(--accent); }
-.badge-warn { color: var(--gold); border-color: var(--gold); }
 
 
 .count {

@@ -1,12 +1,12 @@
-const QR_GLYPH = "▣";
-
 const gatePop = {
-  nodeId: null,
-  date: null
+  paint: null
 };
 
 function openGatePop(nodeId, date, anchorEl) {
-  return showGatePop(nodeId, date, anchorEl, () => apiGet(`/api/accountability/nodes/${nodeId}/day?date=${date}`, null), gatePopHtml, () => openGatesDashboard(nodeId, date));
+  return showGatePop(nodeId, date, anchorEl, () => apiGet(`/api/accountability/nodes/${nodeId}/day?date=${date}`, null), gatePopHtml, () => {
+    closeGatePop();
+    openGatesDashboard(nodeId);
+  }, wireGateDay);
 }
 
 function openPlanGatePop(id, date, anchorEl) {
@@ -21,32 +21,67 @@ function openPlanGatePop(id, date, anchorEl) {
 
 function planGatePopHtml(g) {
   const at = iso => (iso || "").slice(11, 16);
-  const money = c => `<span class="gp-mono">$${((c || 0) / 100).toFixed(2)}</span>`;
+  const cost = c => `<span class="gp-mono">${money(c)}</span>`;
   const [name, ...asks] = (g.task || "").split("\n");
   const proofs = g.proofs.map(p => gpRow(at(p.created_at), `${p.verdict === "pass" ? '<span class="gp-ok">passed</span>' : p.verdict ? '<span class="gp-no">not passed</span>' : "waiting to be judged"}${escHtml(` · ${p.photos.length} photo${p.photos.length === 1 ? "" : "s"}${p.kind !== "proof" ? " · disagreed" : ""}`)}${[ p.comment, p.reason ].filter(Boolean).map(t => `<div class="gp-note">${escHtml(t)}</div>`).join("")}`)).join("");
-  return `<div class="gp-head">\n      <span class="gp-title">${escHtml(g.title)}</span>\n      <button class="gp-close" title="Close">✕</button>\n    </div>\n    <div class="gp-date">${escHtml(g.date)}</div>\n    ${gpRow("Window", `<span class="gp-mono">${escHtml(wkSpan(g.start_min, g.end_min))}</span>`)}\n    ${gpRow("Kind", g.strict ? "strict photo gate (!!)" : "photo gate (!)")}\n    <div class="gp-sect">What the photos must show</div>\n    ${[ name, ...asks ].filter(Boolean).map(t => `<div>${escHtml(t)}</div>`).join("")}\n    <div class="gp-sect">Photos sent</div>\n    ${proofs || '<div class="gp-note">None.</div>'}\n    <div class="gp-sect">The verdict</div>\n    <div class="gp-note">${escHtml(pgWords(g))}</div>\n    ${g.staked_cents ? gpRow("At stake", escHtml(g.price || money(g.staked_cents))) : ""}\n    ${g.charge_status ? gpRow("Charge", escHtml(gateStatus(g.charge_status)) + (g.amount_cents ? ` · ${money(g.amount_cents)}` : "")) : ""}\n    <div class="gp-foot"><button id="gp-open" class="se-inline-act">Open the plan ›</button></div>`;
+  return `<div class="gp-head">\n      <span class="gp-title">${escHtml(g.title)}</span>\n      <button class="gp-close" title="Close">✕</button>\n    </div>\n    <div class="gp-date">${escHtml(g.date)}</div>\n    ${gpRow("Window", `<span class="gp-mono">${escHtml(wkSpan(g.start_min, g.end_min))}</span>`)}\n    ${gpRow("Kind", g.strict ? "strict photo gate (!!)" : "photo gate (!)")}\n    <div class="gp-sect">What the photos must show</div>\n    ${[ name, ...asks ].filter(Boolean).map(t => `<div>${escHtml(t)}</div>`).join("")}\n    <div class="gp-sect">Photos sent</div>\n    ${proofs || '<div class="gp-note">None.</div>'}\n    <div class="gp-sect">The verdict</div>\n    <div class="gp-note">${escHtml(pgWords(g))}</div>\n    ${g.staked_cents ? gpRow("At stake", escHtml(g.price || money(g.staked_cents))) : ""}\n    ${g.charge_status ? gpRow("Charge", escHtml(gateStatus(g.charge_status)) + (g.amount_cents ? ` · ${cost(g.amount_cents)}` : "")) : ""}\n    <div class="gp-foot"><button id="gp-open" class="se-inline-act">Open the plan ›</button></div>`;
 }
 
-async function showGatePop(nodeId, date, anchorEl, read, html, openIt) {
-  gatePop.nodeId = nodeId;
-  gatePop.date = date;
+async function showGatePop(nodeId, date, anchorEl, read, html, openIt, wire) {
   const el = document.getElementById("gate-pop");
   const back = document.getElementById("gate-pop-backdrop");
   el.innerHTML = '<div class="gp-note">reading…</div>';
   el.classList.remove("hidden");
   back.classList.remove("hidden");
   placeGatePop(el, anchorEl);
-  const d = await read();
-  if (gatePop.nodeId !== nodeId || gatePop.date !== date) return;
-  if (!d) {
-    el.innerHTML = '<div class="gp-note">Could not read this gate — the app is' + " offline, so the day cannot be resolved. Nothing has changed.</div>";
-    return;
-  }
-  el.innerHTML = html(d);
-  placeGatePop(el, anchorEl);
-  el.querySelector(".gp-close").addEventListener("click", closeGatePop);
-  const open = el.querySelector("#gp-open");
-  if (open) open.addEventListener("click", openIt);
+  const paint = gatePop.paint = async () => {
+    const d = await read();
+    if (gatePop.paint !== paint) return;
+    if (!d) {
+      el.innerHTML = '<div class="gp-note">Could not read this gate — the app is' + " offline, so the day cannot be resolved. Nothing has changed.</div>";
+      return;
+    }
+    el.innerHTML = html(d);
+    placeGatePop(el, anchorEl);
+    el.querySelector(".gp-close").addEventListener("click", closeGatePop);
+    el.querySelector("#gp-open").addEventListener("click", openIt);
+    if (wire) wire(el, d);
+  };
+  await paint();
+}
+
+function gateDayHtml(d) {
+  const pend = pendingGroups(d.pending_changes || []).map(p => `<div class="gp-note">${p.label ? escHtml(p.label) + " → " : ""}${escHtml(p.text)} from ${escHtml(p.effective_date)}</div>`).join("");
+  const coming = pend && `<div class="gp-sect">Changes already scheduled</div>${pend}`;
+  if (d.judged || !(d.applies || d.skipped)) return coming;
+  const locked = d.skip_locked && !d.skipped;
+  const btn = (to, text, off) => `<button class="be-btn-secondary" data-day-state="${to}"${off ? " disabled" : ""}>${text}</button>`;
+  const time = (which, at) => `<input type="time" class="se-input" id="gp-${which}" aria-label="${which === "from" ? "From" : "To"}" value="${escHtml(at)}">`;
+  return `${coming}<div class="gp-sect">This day only</div>\n    ${d.window.closed ? "" : `<div class="gp-times">${time("from", d.window.start)}–${time("to", d.window.end)}\n      <button class="be-btn-secondary" id="gp-move">Change the times</button></div>`}\n    <div class="gp-acts">${{
+    on: btn("off", "Call this day off", locked) + btn("hidden", "Hide this day", locked),
+    off: btn("on", "Put this day back") + btn("hidden", "Hide this day"),
+    hidden: btn("on", "Put this day back") + btn("off", "Show it, still called off")
+  }[gateDayState(d)]}${d.override && !d.override.skipped ? `<button class="be-btn-secondary" id="gp-unmove"${d.remove_locked ? " disabled" : ""}>Back to its usual times</button>` : ""}</div>\n    ${d.window_locked ? '<div class="gp-note">It closes within 24 hours, so this day can only be made stricter: closing earlier or opening later.</div>' : ""}`;
+}
+
+function wireGateDay(el, d) {
+  const on = (sel, fn) => {
+    const b = el.querySelector(sel);
+    if (b) b.addEventListener("click", fn);
+  };
+  el.querySelectorAll("[data-day-state]").forEach(b => b.addEventListener("click", () => moveCalGateDay(d.node_id, d.label, d.date, gateDayState(d), b.dataset.dayState)));
+  on("#gp-move", () => {
+    const [from, to] = [ "from", "to" ].map(k => el.querySelector(`#gp-${k}`).value);
+    if (!from || !to) {
+      toast("Set both times");
+      return;
+    }
+    const s = timeToMinutes(from), e = timeToMinutes(to);
+    moveGateWindow(d, d.date, s, e > s ? e : e + DAY_MIN);
+  });
+  on("#gp-unmove", async () => {
+    if (await restoreCalGateWindow(d.node_id, d.date, null)) undoableGateWindow(d.node_id, d.date, d.override, `put "${d.label}" back to its usual times`);
+  });
 }
 
 function placeGatePop(el, anchorEl) {
@@ -76,8 +111,7 @@ function placeGatePop(el, anchorEl) {
 }
 
 function closeGatePop() {
-  gatePop.nodeId = null;
-  gatePop.date = null;
+  gatePop.paint = null;
   document.getElementById("gate-pop").classList.add("hidden");
   document.getElementById("gate-pop-backdrop").classList.add("hidden");
 }
@@ -118,7 +152,7 @@ function openEventPop(key, anchorEl) {
   el.querySelector("#ep-occasion").addEventListener("click", () => {
     const summary = e.summary || "";
     closeEventPop();
-    openOccasionSheet(summary);
+    openOccasionFor(summary);
   });
 }
 
@@ -152,7 +186,7 @@ function gatePopHtml(d) {
   rows.push(gpRow(allDay ? "Drawn at" : "Window", `<span class="gp-mono">${escHtml(w.start)}–${escHtml(w.end)}` + `${w.offset_days && !allDay ? " +1d" : ""}</span>`));
   rows.push(gpRow("Set by", escHtml(w.from)));
   if (allDay) rows.push(gpRow("", '<span class="gp-note">Where it sits on the day.' + " This gate has no deadline — the times judge nothing, and anything that" + " clears it counts any time today.</span>"));
-  if (!d.applies) rows.push(gpRow("Runs today", d.proof_mode === "routine" ? '<span class="gp-no">no — routine gates are gone, so this gate never runs.' + " Give it another proof in Gates.</span>" : '<span class="gp-no">no — its schedule has no occurrence on this day</span>'));
+  if (!d.applies) rows.push(gpRow("Runs today", d.skipped ? `<span class="gp-no">no — called off${d.hidden ? ", and hidden from the calendar" : ""}</span>` : d.proof_mode === "routine" ? '<span class="gp-no">no — routine gates are gone, so this gate never runs.' + " Give it another proof in Gates.</span>" : '<span class="gp-no">no — its schedule has no occurrence on this day</span>'));
   if (!d.active) rows.push(gpRow("Gate", '<span class="gp-no">paused</span>'));
   let out = "";
   if (d.clears_with) {
@@ -191,7 +225,7 @@ function gatePopHtml(d) {
   }
   if (d.judged) {
     verdict += gpRow("Judged", d.judged.failure_reason ? `<span class="gp-no">${escHtml(gateReason(d.judged.failure_reason))}</span>` : '<span class="gp-ok">satisfied</span>');
-    verdict += gpRow("Charge", escHtml(gateStatus(d.judged.charge_status)) + (d.judged.amount_cents ? ` · $${(d.judged.amount_cents / 100).toFixed(2)}` : ""));
+    verdict += gpRow("Charge", escHtml(gateStatus(d.judged.charge_status)) + (d.judged.amount_cents ? ` · ${money(d.judged.amount_cents)}` : ""));
   } else if (!d.applies) {
     verdict += '<div class="gp-note">It does not run on this day, so nothing is judged.</div>';
   } else if (!w.closed) {
@@ -199,7 +233,7 @@ function gatePopHtml(d) {
   } else {
     verdict += '<div class="gp-note">Closed, and the judge has not reached it yet.</div>';
   }
-  verdict += gpRow(d.judged ? "Cost" : "As it stands", `<span class="gp-mono">$${((cr.owed_cents == null ? d.stake_cents : cr.owed_cents) / 100).toFixed(2)}</span> of $${(d.stake_cents / 100).toFixed(2)}` + `${d.live ? "" : " · not charging for real yet"}`);
+  verdict += gpRow(d.judged ? "Cost" : "As it stands", `<span class="gp-mono">${money(cr.owed_cents == null ? d.stake_cents : cr.owed_cents)}</span> of ${money(d.stake_cents)}` + `${d.live ? "" : " · not charging for real yet"}`);
   if (d.proof_mode === "tag") {
     verdict += gpRow("Proof", "a verified NFC tap, and nothing else");
   }
@@ -209,38 +243,21 @@ function gatePopHtml(d) {
   let hist = "";
   const h = d.history;
   if (h && h.days.length) {
-    const cells = h.days.map(x => `<i class="gh-d gh-${x.outcome}" title="${escHtml(x.date)}${x.amount_cents ? " · $" + (x.amount_cents / 100).toFixed(2) : ""}"></i>`).join("");
+    const cells = h.days.map(x => `<i class="gh-d gh-${x.outcome}" title="${escHtml(x.date)}${x.amount_cents ? " · " + money(x.amount_cents) : ""}"></i>`).join("");
     const met = h.days.filter(x => x.outcome === "success").length;
     const ran = h.days.filter(x => x.outcome !== "off").length;
-    hist = '<div class="gp-sect">The last 14 days</div>' + `<div class="gh-strip">${cells}</div>` + gpRow("Met", ran ? `${met} of ${ran} day${ran === 1 ? "" : "s"} it ran` : "it has not run yet") + gpRow("Cost so far", `<span class="gp-mono">$${(h.charged_cents / 100).toFixed(2)}</span>`);
+    hist = '<div class="gp-sect">The last 14 days</div>' + `<div class="gh-strip">${cells}</div>` + gpRow("Met", ran ? `${met} of ${ran} day${ran === 1 ? "" : "s"} it ran` : "it has not run yet") + gpRow("Cost so far", `<span class="gp-mono">${money(h.charged_cents)}</span>`);
   } else if (h) {
     hist = '<div class="gp-sect">The last 14 days</div>' + '<div class="gp-note">Nothing judged yet — this gate has no record to show.</div>';
   }
-  const foot = `<div class="gp-foot"><button id="gp-open" class="se-inline-act">${d.skipped ? "Called off — change it in Gates ›" : "Open in Gates ›"}</button></div>`;
-  return `<div class="gp-head">\n      <span class="gp-title">${escHtml(d.label)}</span>\n      <button class="gp-close" title="Close">✕</button>\n    </div>\n    <div class="gp-date">${escHtml(d.date)}</div>\n    ${rows.join("")}${out}${scans}${verdict}${hist}${foot}`;
-}
-
-function clearGateSel() {
-  if (!state.gateSel) return false;
-  state.gateSel = null;
-  renderTimeline();
-  return true;
-}
-
-async function refreshGateSel() {
-  const sel = state.gateSel;
-  if (!sel) return;
-  try {
-    const r = await fetch(`/api/accountability/nodes/${sel.nodeId}/day?date=${sel.date}`);
-    if (r.ok && state.gateSel === sel) sel.day = await r.json();
-  } catch (e) {}
-  renderTimeline();
+  const foot = '<div class="gp-foot"><button id="gp-open" class="se-inline-act">Edit gate ›</button></div>';
+  return `<div class="gp-head">\n      <span class="gp-title">${escHtml(d.label)}</span>\n      <button class="gp-close" title="Close">✕</button>\n    </div>\n    <div class="gp-date">${escHtml(d.date)}</div>\n    ${rows.join("")}${out}${scans}${verdict}${gateDayHtml(d)}${hist}${foot}`;
 }
 
 function calGateOn(el, nodeId) {
-  const wk = el.closest("#cal-week [data-date]");
-  const d = wk ? wk.dataset.date : viewDay();
-  const list = wk ? (calWeek.days[d] || {}).gates : viewGatesFor(d);
+  const col = el.closest("#cal-week [data-date]");
+  const d = col && col.dataset.date;
+  const list = (calWeek.days[d] || {}).gates;
   const g = (list || []).find(x => String(x.node_id) === String(nodeId));
   return g ? {
     g: g,
@@ -258,16 +275,11 @@ async function reloadCalGates(dateStr) {
       calWeek.days[dateStr].marks = day.marks || {};
     }
     renderCalWeek();
-    return;
-  }
-  if (calWeek.on) {
+  } else {
     state.accountabilityNodes = await nodes;
-    await refreshCalWeek();
-    return;
+    await refreshVisible();
   }
-  const [n] = await Promise.all([ nodes, fetchOverridesForDate(state.currentDate) ]);
-  state.accountabilityNodes = n;
-  if (state.gateSel) await refreshGateSel(); else renderTimeline();
+  if (gatePop.paint) await gatePop.paint();
 }
 
 async function calGateSetState(nodeId, dateStr, from, to) {
@@ -292,7 +304,7 @@ async function moveCalGateDay(nodeId, label, dateStr, from, to) {
 }
 
 registerObjectVerbs("calendar-gate", (kind, id, el) => {
-  if (kind !== "gate" || !el.closest("#cal-week, #tl-qr-layer")) return [];
+  if (kind !== "gate" || !el.closest("#cal-week")) return [];
   const hit = calGateOn(el, id);
   if (!hit || !hit.g.applies && !hit.g.skipped) return [];
   const {g: g, d: d} = hit;
@@ -321,14 +333,26 @@ async function restoreCalGateWindow(nodeId, dateStr, prev) {
   }) : await apiSend(`/api/accountability/nodes/${nodeId}/overrides/${dateStr}`, "DELETE");
   if (!res || !res.ok) {
     const msg = res ? await res.json().catch(() => ({})) : {};
-    toast(msg.error || "Could not undo that window");
-    return;
+    toast(msg.error || "Could not put that window back");
+    return false;
   }
   await reloadCalGates(dateStr);
+  return true;
 }
 
 function undoableGateWindow(nodeId, dateStr, prev, label) {
   pushUndo(label, () => restoreCalGateWindow(nodeId, dateStr, prev));
+}
+
+async function moveGateWindow(g, dateStr, start, end) {
+  const res = await apiSendData(`/api/accountability/nodes/${g.node_id}/overrides`, "POST", {
+    date: dateStr,
+    window_start: clockHHMM(start),
+    window_end: clockHHMM(end),
+    window_end_offset_days: end >= DAY_MIN ? 1 : 0
+  });
+  if (res.ok) undoableGateWindow(g.node_id, dateStr, g.override || null, `moved "${g.label}"`); else toast(res.data.error || "Could not move it");
+  await reloadCalGates(dateStr);
 }
 
 function dragTip(el, text) {
@@ -360,21 +384,8 @@ function initGateDrag(handle, g, dateStr, geo, place) {
     hi: locked ? 0 : Math.min(2 * DAY_MIN - 5 - e0, 720),
     noLater: locked && "Within 24h of its deadline a gate can only be moved earlier.",
     async drop(delta) {
-      const prev = g.override || null;
       const ns = locked ? s0 : Math.min(s0 + delta, DAY_MIN - 5), ne = e0 + delta;
-      const res = await apiSend(`/api/accountability/nodes/${g.node_id}/overrides`, "POST", {
-        date: dateStr,
-        window_start: clockHHMM(ns),
-        window_end: clockHHMM(ne),
-        window_end_offset_days: ne >= DAY_MIN ? 1 : 0
-      });
-      if (res && res.ok) {
-        undoableGateWindow(g.node_id, dateStr, prev, `moved "${g.label}"`);
-      } else {
-        const msg = res ? await res.json().catch(() => ({})) : {};
-        toast(msg.error || "Could not move it");
-      }
-      await reloadCalGates(dateStr);
+      await moveGateWindow(g, dateStr, ns, ne);
     }
   });
 }

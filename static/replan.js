@@ -30,6 +30,37 @@ function rpRoot(n) {
   return n;
 }
 
+function rpIn(n, set) {
+  for (let x = n; x; x = x.p) if (set.has(x)) return true;
+  return false;
+}
+
+function rpPick(picked, n) {
+  const on = !picked.has(n.id);
+  const all = x => {
+    if (on) picked.add(x.id); else picked.delete(x.id);
+    x.kids.forEach(all);
+  };
+  all(n);
+  for (let p = n.p; p; p = p.p) {
+    if (!on) picked.delete(p.id); else if (p.b.bare && p.kids.every(k => picked.has(k.id))) picked.add(p.id); else break;
+  }
+}
+
+function rpTops(tree, picked) {
+  return [ ...tree.nodes.values() ].filter(n => picked.has(n.id) && !(n.p && picked.has(n.p.id)));
+}
+
+function rpRest(tree, picked, nowMin) {
+  const out = [];
+  const whole = n => !picked.has(n.id) && n.e > nowMin && !n.fixed && n.kids.every(whole);
+  const look = n => {
+    if (whole(n)) out.push(n); else if (!picked.has(n.id)) n.kids.forEach(look);
+  };
+  tree.roots.forEach(look);
+  return out;
+}
+
 function rpRun(tree, n) {
   const run = new Set([ n ]);
   let end = n.e;
@@ -47,12 +78,13 @@ function rpGrab(tree, n, zone, picked) {
     n: n,
     held: new Set([ n ])
   };
-  const root = rpRoot(n);
-  return picked.has(root.id) ? {
+  if (picked.has(n.id)) return {
     kind: "sel",
-    n: root,
-    held: new Set(tree.roots.filter(r => picked.has(r.id)))
-  } : {
+    n: n,
+    held: new Set(rpTops(tree, picked))
+  };
+  const root = rpRoot(n);
+  return {
     kind: "run",
     n: root,
     held: rpRun(tree, root)
@@ -61,11 +93,15 @@ function rpGrab(tree, n, zone, picked) {
 
 function rpTry(tree, drag, by, lo, hi) {
   const at = new Map([ ...tree.nodes.values() ].map(n => [ n, [ n.s, n.e ] ]));
+  const out = new Set;
   const over = (a, b) => at.get(a)[0] < at.get(b)[1] && at.get(b)[0] < at.get(a)[1];
-  const lapped = (a, b) => a.s < b.e && b.s < a.e;
+  const inside = (a, b) => rpIn(a, new Set([ b ]));
+  const lapped = (a, b) => a.s < b.e && b.s < a.e && !inside(a, b) && !inside(b, a);
   const shift = (n, d) => {
     at.set(n, at.get(n).map(v => v + d));
-    n.kids.forEach(k => shift(k, d));
+    n.kids.forEach(k => {
+      if (!out.has(k)) shift(k, d);
+    });
   };
   const settle = (list, held) => {
     const done = list.filter(n => held.has(n));
@@ -104,10 +140,54 @@ function rpTry(tree, drag, by, lo, hi) {
       const was = end ? x.p.e : x.p.s, now = reach(x.p.kids, k => at.get(k)[side]);
       if (was === reach(x.p.kids, k => end ? k.e : k.s) || past(now, was)) at.get(x.p)[side] = now;
     }
+  } else if (drag.kind === "sel") {
+    drag.held.forEach(h => shift(h, by));
+    drag.held.forEach(h => {
+      if (h.p && (at.get(h)[0] > h.p.e || at.get(h)[1] < h.p.s)) out.add(h);
+    });
+    const fit = (list, set) => {
+      const first = Math.min(...[ ...set ].map(h => at.get(h)[0]));
+      const wall = list.find(r => !set.has(r) && r.s < first && [ ...set ].some(h => over(h, r) && !lapped(h, r)));
+      if (wall) return wall;
+      const held = [ ...set ];
+      if (held.some((a, i) => held.slice(i + 1).some(b => over(a, b) && !lapped(a, b)))) return held[0];
+      settle(inOrder(list), set);
+      return null;
+    };
+    const depth = x => x.p ? depth(x.p) + 1 : 0;
+    const moved = new Map;
+    const moves = (p, x) => moved.set(p, (moved.get(p) || new Set).add(x));
+    drag.held.forEach(h => {
+      if (h.p && !out.has(h)) moves(h.p, h);
+    });
+    const top = new Set([ ...drag.held ].filter(h => !h.p || out.has(h)));
+    const holders = new Set;
+    drag.held.forEach(h => {
+      for (let p = h.p; p; p = p.p) holders.add(p);
+    });
+    for (const p of [ ...holders ].sort((a, b) => depth(b) - depth(a))) {
+      const stay = p.kids.filter(k => !out.has(k)), set = moved.get(p);
+      const wall = set && fit(stay, set);
+      if (wall) return {
+        no: true,
+        wall: wall
+      };
+      if (!stay.length) continue;
+      const edge = (get, far) => far(...stay.map(get)), was = [ p.s, p.e ];
+      const s = edge(k => at.get(k)[0], Math.min), e = edge(k => at.get(k)[1], Math.max);
+      at.set(p, [ p.s === Math.min(...p.kids.map(k => k.s)) ? s : Math.min(s, was[0]), p.e === Math.max(...p.kids.map(k => k.e)) ? e : Math.max(e, was[1]) ]);
+      if (at.get(p)[0] >= was[0] && at.get(p)[1] <= was[1]) continue;
+      if (p.p) moves(p.p, p); else top.add(p);
+    }
+    const wall = top.size && fit([ ...tree.roots.filter(r => !out.has(r)), ...out ], top);
+    if (wall) return {
+      no: true,
+      wall: wall
+    };
   } else {
     drag.held.forEach(r => shift(r, by));
     const first = Math.min(...[ ...drag.held ].map(r => at.get(r)[0]));
-    const wall = tree.roots.find(r => !drag.held.has(r) && (r.s < first || drag.kind === "run" && by < 0) && [ ...drag.held ].some(h => over(h, r) && !lapped(h, r)));
+    const wall = tree.roots.find(r => !drag.held.has(r) && (r.s < first || by < 0) && [ ...drag.held ].some(h => over(h, r) && !lapped(h, r)));
     if (wall) return {
       no: true,
       wall: wall
@@ -125,9 +205,15 @@ function rpTry(tree, drag, by, lo, hi) {
     };
   }
   return {
-    at: at
+    at: at,
+    out: out
   };
 }
+
+const RP_STILL = {
+  at: new Map,
+  out: new Set
+};
 
 function rpWork(tree, drag, by, lo, hi) {
   let got = rpTry(tree, drag, by, lo, hi);
@@ -137,14 +223,17 @@ function rpWork(tree, drag, by, lo, hi) {
     }
   }
   for (let x = by; got.no && x; x -= Math.sign(by) * RP_STEP) got = rpTry(tree, drag, x, lo, hi);
-  return got.no ? new Map : got.at;
+  return got.no ? RP_STILL : got;
 }
 
-function rpChanges(at) {
+function rpChanges({at: at, out: out}) {
   return [ ...at ].filter(([n, [s, e]]) => s !== n.s || e !== n.e).map(([n, to]) => ({
     line: n.id,
     was: [ n.s, n.e ],
-    to: to
+    to: to,
+    ...out.has(n) ? {
+      out: true
+    } : {}
   }));
 }
 
@@ -162,13 +251,13 @@ function rpDrag(view, id, el, e, picked) {
   const drag = rpGrab(view.tree, n, rpZone(el, e), picked);
   const down = y => y + (view.scroller ? view.scroller.scrollTop : 0);
   const from = down(e.clientY);
-  let at = new Map, last = 0, yNow = e.clientY, roll = null;
+  let got = RP_STILL, last = 0, yNow = e.clientY, roll = null;
   const follow = () => {
     const by = Math.round((down(yNow) - from) / view.hourPx * 60 / RP_STEP) * RP_STEP;
     if (by === last) return;
     last = by;
-    at = by ? rpWork(view.tree, drag, by, view.lo, view.hi) : new Map;
-    view.place(at, drag.held);
+    got = by ? rpWork(view.tree, drag, by, view.lo, view.hi) : RP_STILL;
+    view.place(got.at, drag.held);
   };
   const rolling = () => {
     const sc = view.scroller, r = sc && sc.getBoundingClientRect();
@@ -189,7 +278,7 @@ function rpDrag(view, id, el, e, picked) {
     },
     end(y, ev) {
       clearInterval(roll);
-      view.done(ev && ev.type === "pointercancel" ? [] : rpChanges(at), drag.n);
+      view.done(ev && ev.type === "pointercancel" ? [] : rpChanges(got), drag.n);
     }
   };
 }
@@ -237,7 +326,7 @@ function rpPlace(el, n, at, held, y) {
   el.style.top = `${y(s)}px`;
   el.style.height = `${y(e) - y(s)}px`;
   el.classList.toggle("rp-held", moved && held.has(n));
-  el.classList.toggle("rp-gave", moved && !held.has(n) && !held.has(rpRoot(n)));
+  el.classList.toggle("rp-gave", moved && !rpIn(n, held));
   let says = el.querySelector(":scope > .rp-hours");
   if (says && !(moved && held.has(n))) says.remove();
   if (!moved || !held.has(n)) return;
@@ -259,4 +348,23 @@ async function restorePlanDays(days) {
       replaces: true
     });
   }
+}
+
+function floatPlanBlocks(date, blocks) {
+  return apiSendData("/api/plan-blocks/float", "POST", {
+    date: date,
+    blocks: blocks
+  });
+}
+
+async function unfloatPlanBlocks(d) {
+  const res = await apiSendData("/api/plan-blocks/unfloat", "POST", {
+    date: d.date,
+    body: d.before,
+    base: d.after,
+    replaces: d.replaces,
+    groups: d.groups.map(g => g.id)
+  });
+  if (!res.ok) toast(res.data.error || "Could not put them back");
+  return res.ok;
 }

@@ -4,7 +4,7 @@ import sqlite3
 import time
 from datetime import date as date_cls
 
-from .base import get_conn, Stale
+from .base import db, get_conn, Stale
 
 
 def apply_timezone():
@@ -62,20 +62,17 @@ def set_setting_over(key, value, base):
 
 
 def get_settings():
-    conn = get_conn()
-    rows = conn.execute('SELECT key, value FROM setting').fetchall()
-    conn.close()
+    with db() as conn:
+        rows = conn.execute('SELECT key, value FROM setting').fetchall()
     return {r['key']: r['value'] for r in rows}
 
 
 def set_setting(key, value):
-    conn = get_conn()
-    if value is None:
-        conn.execute('DELETE FROM setting WHERE key = ?', (key,))
-    else:
-        conn.execute(
-            'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-            (key, value)
-        )
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        if value is None:
+            conn.execute('DELETE FROM setting WHERE key = ?', (key,))
+        else:
+            conn.execute(
+                'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+                (key, value)
+            )

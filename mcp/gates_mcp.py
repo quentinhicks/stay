@@ -141,39 +141,26 @@ def set_day_window(a):
             'note': 'this day only; the schedule is unchanged'}
 
 
-def clear_day_window(a):
-    date, reason = need_date(a), need_reason(a)
-    call('DELETE', f"/api/accountability/nodes/{int(a['gate_id'])}/overrides/{date}", None, reason)
-    return {'ok': True, 'date': date, 'note': 'the day is back on its schedule'}
+def one_request(method, path, note, body=None):
+    def run(a):
+        date, reason = need_date(a), need_reason(a)
+        call(method, path(a), body and dict(body(a), date=date), reason)
+        return {'ok': True, 'date': date, 'note': note}
+    return run
 
 
-def call_off_day(a):
-    date, reason = need_date(a), need_reason(a)
-    call('POST', f"/api/accountability/nodes/{int(a['gate_id'])}/overrides",
-         {'date': date, 'skipped': True}, reason)
-    return {'ok': True, 'date': date, 'note': 'called off: the day will land as "did not run"'}
+def day_flag(note, **flag):
+    return one_request('POST', lambda a: f"/api/accountability/nodes/{int(a['gate_id'])}/overrides", note,
+                       lambda a: flag)
 
 
-def put_day_back(a):
-    date, reason = need_date(a), need_reason(a)
-    call('POST', f"/api/accountability/nodes/{int(a['gate_id'])}/overrides",
-         {'date': date, 'skipped': False}, reason)
-    return {'ok': True, 'date': date, 'note': 'the gate runs that day again, at its window'}
-
-
-def hide_day(a):
-    date, reason = need_date(a), need_reason(a)
-    call('POST', f"/api/accountability/nodes/{int(a['gate_id'])}/overrides",
-         {'date': date, 'hidden': True}, reason)
-    return {'ok': True, 'date': date,
-            'note': 'called off and hidden: not drawn on the calendar, does not clip its hours'}
-
-
-def show_day(a):
-    date, reason = need_date(a), need_reason(a)
-    call('POST', f"/api/accountability/nodes/{int(a['gate_id'])}/overrides",
-         {'date': date, 'hidden': False}, reason)
-    return {'ok': True, 'date': date, 'note': 'shown again, still called off'}
+clear_day_window = one_request(
+    'DELETE', lambda a: f"/api/accountability/nodes/{int(a['gate_id'])}/overrides/{a['date']}",
+    'the day is back on its schedule')
+call_off_day = day_flag('called off: the day will land as "did not run"', skipped=True)
+put_day_back = day_flag('the gate runs that day again, at its window', skipped=False)
+hide_day = day_flag('called off and hidden: not drawn on the calendar, does not clip its hours', hidden=True)
+show_day = day_flag('shown again, still called off', hidden=False)
 
 
 def set_weekly_schedule(a):
@@ -198,7 +185,7 @@ def set_weekly_schedule(a):
     when = (out.get('scheduled') or {}).get('source_uid')
     return {'ok': True, 'schedule': f"{' '.join(d for d in DAYS if d in days)} {start}–{end}",
             'takes_effect': when['effective_date'] if when else 'now',
-            'note': ('an easing waits 24h and can be called off on /gates until then'
+            'note': ('an easing waits 24h and can be called off in Settings › Gates until then'
                      if when else 'a tightening applies at once')}
 
 
@@ -206,6 +193,8 @@ DATE = {'type': 'string', 'description': 'YYYY-MM-DD, the day it is about'}
 GATE = {'type': 'integer', 'description': 'the gate_id from list_gates or get_day'}
 REASON = {'type': 'string', 'description': 'why — shown to him beside the change'}
 TIME = {'type': 'string', 'description': 'HH:MM, 24-hour'}
+
+GATE_DAY = {'gate_id': GATE, 'date': DATE, 'reason': REASON}
 
 TOOLS = {
     'list_gates': (list_gates, 'Every gate: its schedule, proof, and changes already scheduled.',
@@ -221,25 +210,20 @@ TOOLS = {
                        {'gate_id': GATE, 'date': DATE, 'start': TIME, 'end': TIME, 'reason': REASON},
                        ['gate_id', 'date', 'start', 'end', 'reason']),
     'clear_day_window': (clear_day_window, 'Remove a day\'s window change so the day follows its '
-                         'schedule again. Refused within 24h of the close.',
-                         {'gate_id': GATE, 'date': DATE, 'reason': REASON},
-                         ['gate_id', 'date', 'reason']),
+                         'schedule again. Refused within 24h of the close.', GATE_DAY, list(GATE_DAY)),
     'call_off_day': (call_off_day, 'Call a gate\'s day off, so it lands as "did not run" and costs '
-                     'nothing. An easing: refused within 24h of the close.',
-                     {'gate_id': GATE, 'date': DATE, 'reason': REASON}, ['gate_id', 'date', 'reason']),
+                     'nothing. An easing: refused within 24h of the close.', GATE_DAY, list(GATE_DAY)),
     'put_day_back': (put_day_back, 'Undo a call-off (or a hide): the gate runs that day again, at '
-                     'the window it has. Always allowed.',
-                     {'gate_id': GATE, 'date': DATE, 'reason': REASON}, ['gate_id', 'date', 'reason']),
+                     'the window it has. Always allowed.', GATE_DAY, list(GATE_DAY)),
     'hide_day': (hide_day, 'Hide a gate\'s day: called off AND not drawn on the calendar, so it '
                  'does not clip the calendar\'s hours. Hiding a day that is on calls it off, so it '
                  'is refused within 24h of the close; hiding a day already off is always allowed.',
-                 {'gate_id': GATE, 'date': DATE, 'reason': REASON}, ['gate_id', 'date', 'reason']),
+                 GATE_DAY, list(GATE_DAY)),
     'show_day': (show_day, 'Un-hide a gate\'s day: drawn again and clipping the calendar, still '
-                 'called off (put_day_back turns it on).',
-                 {'gate_id': GATE, 'date': DATE, 'reason': REASON}, ['gate_id', 'date', 'reason']),
+                 'called off (put_day_back turns it on).', GATE_DAY, list(GATE_DAY)),
     'set_weekly_schedule': (set_weekly_schedule, 'Give a gate a new weekly schedule: the days it '
                             'runs and its window. Making it easier waits 24h (and can be called '
-                            'off on /gates); making it stricter applies at once.',
+                            'off in Settings › Gates); making it stricter applies at once.',
                             {'gate_id': GATE, 'days': {'type': 'array', 'items': {'type': 'string'},
                                                        'description': 'e.g. ["mo","we","fr"]'},
                              'start': TIME, 'end': TIME,

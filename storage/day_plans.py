@@ -3,8 +3,7 @@ from datetime import date as date_cls, timedelta
 
 import day_plan
 
-from .base import get_conn, _hhmm_to_min
-from .areas import filing_updates
+from .base import db, changed, Refused, _hhmm_to_min
 
 
 def _planned_dates(conn, dates):
@@ -51,8 +50,8 @@ def _name_color(groups, name):
 
 
 def _plan_names(conn):
-    areas = {r['name'].strip().lower(): (r['id'], r['domain_id']) for r in conn.execute(
-        'SELECT id, name, domain_id FROM area WHERE active = 1 ORDER BY id DESC')}
+    areas = {r['name'].strip().lower(): r['id'] for r in conn.execute(
+        'SELECT id, name FROM area WHERE active = 1 ORDER BY id DESC')}
     places = {r['name'].strip().lower(): r['id'] for r in conn.execute(
         'SELECT id, name FROM location ORDER BY id DESC')}
     first = [(r['label'], r['color']) for r in conn.execute(
@@ -71,16 +70,15 @@ def _plan_tasks(it):
 
 def _plan_block(names, it, offset):
     areas, places, groups = names
-    area_id, domain_id = areas.get(it['cat'].lower(), (None, None)) if it['cat'] else (None, None)
     loc_id = places.get(it['loc'].lower()) if it['loc'] else None
     label = day_plan.label_of(it)
     if it['loc'] and not loc_id:
         label += f" @ {it['loc']}"
     return {'label': label, 'title': it['title'], 'start': it['start'] + offset,
             'end': it['end'] + offset, 'color': _name_color(groups, it['cat']),
-            'area_id': area_id, 'domain_id': domain_id, 'location_id': loc_id,
+            'area_id': areas.get(it['cat'].lower()) if it['cat'] else None, 'location_id': loc_id,
             'notes': it['notes'], 'tasks': _plan_tasks(it), 'category': it['cat'],
-            'line': it['line'], 'gate': it['gate'],
+            'line': it['line'], 'gate': it['gate'], 'bare': day_plan.is_bare(it),
             'kids': [_plan_block(names, k, offset) for k in it['kids'] if not k['struck']]}
 
 
@@ -107,10 +105,9 @@ def _plan_segments(conn, on_date, offset):
 
 
 def day_plans_with_strict(ymd):
-    conn = get_conn()
-    rows = conn.execute("SELECT date, body FROM day_plan WHERE date >= ? AND body LIKE '%!!%' "
-                        'ORDER BY date', (ymd,)).fetchall()
-    conn.close()
+    with db() as conn:
+        rows = conn.execute("SELECT date, body FROM day_plan WHERE date >= ? AND body LIKE '%!!%' "
+                            'ORDER BY date', (ymd,)).fetchall()
     return [(r['date'], r['body']) for r in rows]
 
 
@@ -118,9 +115,8 @@ def find_in_plans(q):
     words = q.lower().split()
     if not words:
         return []
-    conn = get_conn()
-    rows = conn.execute('SELECT date, body FROM day_plan ORDER BY date').fetchall()
-    conn.close()
+    with db() as conn:
+        rows = conn.execute('SELECT date, body FROM day_plan ORDER BY date').fetchall()
     out = []
     for r in rows:
         body = r['body'].lower()
@@ -134,13 +130,12 @@ def find_in_plans(q):
 
 
 def get_day_plan(ymd):
-    conn = get_conn()
-    row = conn.execute('SELECT body, replaces FROM day_plan WHERE date = ?', (ymd,)).fetchone()
-    body = row['body'] if row else ''
-    replaces = bool(row and row['replaces'])
-    P = day_plan.parse(body)
-    groups = _plan_names(conn)[2] if P['frames'] else None
-    conn.close()
+    with db() as conn:
+        row = conn.execute('SELECT body, replaces FROM day_plan WHERE date = ?', (ymd,)).fetchone()
+        body = row['body'] if row else ''
+        replaces = bool(row and row['replaces'])
+        P = day_plan.parse(body)
+        groups = _plan_names(conn)[2] if P['frames'] else None
     return {'date': ymd, 'body': body, 'replaces': replaces, 'skipped': P['skipped'],
             'frames': [{'start': f['start'], 'end': f['end'], 'label': f['label'],
                         'line': f['line'], 'color': _name_color(groups, f['label']),
@@ -148,13 +143,12 @@ def get_day_plan(ymd):
 
 
 def plan_suggestion(ymd):
-    conn = get_conn()
-    week = (date_cls.fromisoformat(ymd) - timedelta(days=7)).isoformat()
-    rows = [('week', conn.execute("SELECT date, body FROM day_plan WHERE date = ? AND TRIM(body) != ''",
-                                  (week,)).fetchone()),
-            ('latest', conn.execute("SELECT date, body FROM day_plan WHERE date < ? AND TRIM(body) != '' "
-                                    'ORDER BY date DESC LIMIT 1', (ymd,)).fetchone())]
-    conn.close()
+    with db() as conn:
+        week = (date_cls.fromisoformat(ymd) - timedelta(days=7)).isoformat()
+        rows = [('week', conn.execute("SELECT date, body FROM day_plan WHERE date = ? AND TRIM(body) != ''",
+                                      (week,)).fetchone()),
+                ('latest', conn.execute("SELECT date, body FROM day_plan WHERE date < ? AND TRIM(body) != '' "
+                                        'ORDER BY date DESC LIMIT 1', (ymd,)).fetchone())]
     for why, row in rows:
         body = row and day_plan.template(row['body'])
         if body and body.strip():
@@ -163,31 +157,21 @@ def plan_suggestion(ymd):
 
 
 def set_day_plan(ymd, body, base=None, guard=None, nest=False):
-    conn = get_conn()
-    row = conn.execute('SELECT body FROM day_plan WHERE date = ?', (ymd,)).fetchone()
-    stored = row['body'] if row else ''
-    base = stored if base is None else base
-    body = day_plan.nest_typed(body or '', base) if nest else (body or '')
-    body, complete = _plan_sync(conn, ymd, body, base, stored)
-    refusal = guard and guard(stored, body)
-    if refusal:
-        conn.rollback()
-        conn.close()
-        return {'refused': refusal}
-    _plan_store(conn, ymd, body)
-    conn.commit()
-    conn.close()
-    out = get_day_plan(ymd)
-    out['complete'] = complete
-    return out
+    with db() as conn:
+        row = conn.execute('SELECT body FROM day_plan WHERE date = ?', (ymd,)).fetchone()
+        stored = row['body'] if row else ''
+        base = stored if base is None else base
+        body = day_plan.nest_typed(body or '', base) if nest else (body or '')
+        body, complete = _plan_sync(conn, ymd, body, base, stored)
+        refusal = guard and guard(stored, body)
+        if refusal:
+            raise Refused(refusal, 409)
+        _plan_store(conn, ymd, body)
+    return dict(get_day_plan(ymd), complete=complete)
 
 
 def set_day_plan_replaces(ymd, on):
-    conn = get_conn()
-    n = conn.execute('UPDATE day_plan SET replaces = ? WHERE date = ?', (1 if on else 0, ymd)).rowcount
-    conn.commit()
-    conn.close()
-    return bool(n)
+    return changed('UPDATE day_plan SET replaces = ? WHERE date = ?', (1 if on else 0, ymd))
 
 
 def _plan_store(conn, ymd, body):
@@ -223,12 +207,10 @@ def _plan_sync(conn, ymd, text, base, stored):
                 continue
             t['id'] = spare.pop(t['text'], None)
             if t['id'] is None:
-                area_id = areas.get((owner.get('cat') or '').lower(), (None, None))[0]
-                f = filing_updates(area_id, None)
                 t['id'] = conn.execute(
-                    "INSERT INTO inbox_item (content, status, area_id, domain_id, defer_until) "
-                    "VALUES (?, 'active', ?, ?, ?)",
-                    (t['text'], f['area_id'], f['domain_id'],
+                    "INSERT INTO inbox_item (content, status, area_id, defer_until) "
+                    "VALUES (?, 'active', ?, ?)",
+                    (t['text'], areas.get((owner.get('cat') or '').lower()),
                      ymd if ymd > date_cls.today().isoformat() else None)).lastrowid
             rows[t['id']] = {'id': t['id'], 'content': t['text'], 'status': 'active'}
             present.add(t['id'])

@@ -167,12 +167,10 @@ async function addEngageTodo(content) {
   return item;
 }
 
-function engageTodoList(nowMin, placedIds, routineAreaIds) {
-  const {locOk: locOk, deviceOk: deviceOk, timeOk: timeOk, dayOk: dayOk} = engagePoolGates(nowMin);
+function engageTodoList(nowMin, placedIds) {
   const today = wallDay(), over = placementsOver(nowMin);
   const scheduledIds = new Set(engageView.futurePlaced.filter(p => p.date !== today || !over.has(p.item_id)).map(p => p.item_id));
-  const poolBase = engageView.pool.filter(i => onTodoList(i) && (!placedIds.has(i.id) || over.has(i.id)) && !scheduledIds.has(i.id) && !routineAreaIds.has(i.area_id));
-  const pool = poolBase.filter(i => locOk(i) && deviceOk(i) && timeOk(i) && dayOk(i)).sort(todoOrder);
+  const pool = engageView.pool.filter(i => onTodoList(i) && (!placedIds.has(i.id) || over.has(i.id)) && !scheduledIds.has(i.id)).sort(todoOrder);
   const currentId = todoCurrentId(pool);
   return {
     pool: pool,
@@ -232,12 +230,12 @@ function wireTodoRow(row) {
   const canReenter = () => row.matches("#cg-todos .eg-inprog");
   row.addEventListener("contextmenu", e => {
     e.preventDefault();
-    openObjectMenu(e.clientX, e.clientY, null, null, engageActs.menu(id, canReenter(), {
+    openObjectMenu(e.clientX, e.clientY, null, null, [ ...engageActs.menu(id, canReenter(), {
       clarify: () => {
         if (item()) openClarifyForItem(item(), refreshVisible);
       },
       rename: () => rename(todoRowNow(row))
-    }));
+    }), ...row.closest("#cg-todos") ? calSelVerb(row) : [] ]);
   });
   row.swipeVerbs = () => engageActs.swipe(id, canReenter());
   row.querySelector(".eg-check").addEventListener("click", async () => {

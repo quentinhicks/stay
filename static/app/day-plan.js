@@ -1,4 +1,4 @@
-const DP_EXAMPLE = "9-10:30. Work: Write the report\n  * Draft the intro\n13-14. Home: Laundry\n  13-13:10. Start the wash\n15:45-18. @ Library.";
+const DP_EXAMPLE = "9-10:30. Work: Write the report\n  * Draft the intro\n13-14. Home: Laundry\n  13-13:10. Start the wash\n15:45-18. @ Library\n  16-17. Work: Read chapter 4";
 
 const dayPlanSheet = {
   open: false,
@@ -195,7 +195,6 @@ async function saveDayPlan(d, body) {
     return;
   }
   const p = await res.json();
-  if (p.unfinished && p.unfinished.length) toast("A crossed-out task could not be finished (its sheet refused) — it is still open");
   if (mine) {
     dayPlanSheet.failed = false;
     dayPlanSheet.server = p.body;
@@ -301,10 +300,21 @@ document.getElementById("dp-sheet-backdrop").addEventListener("click", e => {
   if (head && head.dataset.date !== was) openDayPlan(head.dataset.date);
 });
 
-registerObjectVerbs("plan", (kind, id, el) => kind !== "plan" || el.closest(".nw-head") ? [] : [ ...purposeItem(el.closest(".tl-block") || el), ...el.closest(".tl-block-plan[data-plan-line]") ? [ {
-  label: "Move to groupings",
-  run: () => undoablePlanFloat(id, parseInt(el.closest(".tl-block-plan").dataset.planLine))
-} ] : [], {
+function planFloatVerb(date, el) {
+  const n = calSel.has(el.dataset.sel) ? calSelItems().filter(i => i.kind === "plan").length : 1;
+  return n > 1 ? {
+    label: `Move all ${n} to groupings`,
+    run: () => floatCalSel()
+  } : {
+    label: "Move to groupings",
+    run: () => undoablePlanFloat([ {
+      date: date,
+      line: parseInt(el.dataset.planLine)
+    } ])
+  };
+}
+
+registerObjectVerbs("plan", (kind, id, el) => kind !== "plan" || el.closest(".nw-head") ? [] : [ ...purposeItem(el.closest(".tl-block") || el), ...el.closest(".tl-block-plan[data-plan-line]") ? [ planFloatVerb(id, el.closest(".tl-block-plan")) ] : [], {
   label: "Clear this day’s plan",
   danger: true,
   run: async () => {

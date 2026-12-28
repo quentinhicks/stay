@@ -103,6 +103,27 @@ def _app_url_source():
     return _app_url_ranked()[1]
 
 
+def words(data, key, no):
+    said = str(data.get(key) or '').strip()
+    if not said:
+        raise storage.Refused(no)
+    return said
+
+
+def given(data, *keys):
+    return {k: data[k] for k in keys if k in data}
+
+
+@app.errorhandler(storage.Refused)
+def _say_no(e):
+    return jsonify({'error': str(e)}), e.code
+
+
+@app.errorhandler(storage.Stale)
+def _say_stale(e):
+    return jsonify({'error': str(e), 'body': e.body}), 409
+
+
 @app.before_request
 def _open_conn_scope():
     g.conn_scope = storage.conn_scope()
@@ -166,10 +187,6 @@ if not os.environ.get('PT_SERVER'):
     _seed_calendars()
 
 
-def _touch_and_sync_inbox():
-    storage.touch_inbox()
-
-
 _STATIC_REF = re.compile(r'"/static/([\w./-]+\.(?:css|js))"')
 _static_stamps = {}
 
@@ -200,7 +217,7 @@ def index():
     return _document('index.html')
 
 
-APP_PAGES = ('coach', 'now', 'calendar', 'horizons', 'projects', 'lists', 'tracking', 'social',
+APP_PAGES = ('coach', 'now', 'calendar', 'horizons', 'projects', 'lists',
              'settings', 'run', 'clarify')
 
 
@@ -216,21 +233,14 @@ def old_log_page(rest=None):
     return redirect('/now')
 
 
-@app.route('/panel')
-def panel():
-    return _document('panel.html')
-
-
 @app.route('/replan')
 def notice_page():
     return _document('replan.html')
 
 
 @app.route('/gates')
-def gates_dashboard():
-    if not request.args.get('embed'):
-        return redirect('/settings/qr')
-    return _document('gates.html')
+def old_gates_address():
+    return redirect('/settings/qr')
 
 
 @app.route('/inbox')
@@ -250,7 +260,7 @@ def manifest():
 
 @app.after_request
 def _no_stale_static(resp):
-    if (request.path in ('/', '/panel', '/replan', '/gates', '/inbox', '/sw.js', '/manifest.webmanifest')
+    if (request.path in ('/', '/replan', '/gates', '/inbox', '/sw.js', '/manifest.webmanifest')
             or request.path.startswith('/static/')
             or request.path.strip('/').split('/')[0] in APP_PAGES):
         resp.headers['Cache-Control'] = 'no-cache'

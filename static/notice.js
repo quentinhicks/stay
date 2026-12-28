@@ -29,6 +29,7 @@ const nt = {
   busy: false,
   drag: false,
   picked: new Set,
+  take: {},
   view: null
 };
 
@@ -220,6 +221,7 @@ function ntDraw() {
   }).join("");
   h += `<div class="nt-now" style="top:${y(now)}px"></div>`;
   day.innerHTML = h;
+  ntOffer(tree, now);
   ntEl("nt-date").textContent = new Date(`${nt.date}T12:00:00`).toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
@@ -235,6 +237,44 @@ function ntDraw() {
     place: (at, held) => tree.nodes.forEach(n => rpPlace(day.querySelector(`[data-line="${n.id}"]`), n, at, held, y)),
     done: ntDrop
   };
+}
+
+function ntOffer(tree, now) {
+  nt.take = {
+    picked: rpTops(tree, nt.picked),
+    rest: rpRest(tree, nt.picked, now)
+  };
+  Object.entries(nt.take).forEach(([which, list]) => {
+    ntEl(`nt-take-${which}`).disabled = !list.length;
+  });
+}
+
+function ntShowTake(which) {
+  const list = new Set(which ? nt.take[which] : []);
+  nt.view.tree.nodes.forEach(n => {
+    const el = ntEl("nt-day").querySelector(`[data-line="${n.id}"]`);
+    if (el) el.classList.toggle("nt-going", rpIn(n, list));
+  });
+}
+
+async function ntTake(which) {
+  const list = nt.take[which];
+  if (nt.busy || nt.drag || !list.length) return;
+  nt.busy = true;
+  const res = await floatPlanBlocks(nt.date, list.map(n => ({
+    line: n.id,
+    was: [ n.s, n.e ]
+  })));
+  if (res.ok) {
+    nt.picked.clear();
+    ntUndo.push(list.length === 1 ? `moved ${list[0].b.label} to groupings` : "moved blocks to groupings", async () => {
+      const back = await unfloatPlanBlocks(res.data);
+      await ntWritten();
+      return back;
+    });
+  } else toast(res.data.error || "Could not move them. Nothing changed.");
+  await ntWritten();
+  nt.busy = false;
 }
 
 async function ntDrop(blocks, n) {
@@ -328,9 +368,8 @@ function ntInit() {
       return;
     }
     if (e.type === "pointercancel" || was && e.pointerType !== "mouse") return;
-    const root = rpRoot(nt.view.tree.nodes.get(+el.dataset.line)).id;
     if (e.ctrlKey || e.metaKey || e.pointerType !== "mouse") {
-      if (!nt.picked.delete(root)) nt.picked.add(root);
+      rpPick(nt.picked, nt.view.tree.nodes.get(+el.dataset.line));
     } else nt.picked.clear();
     ntDraw();
   };
@@ -344,6 +383,14 @@ function ntInit() {
   ntEl("nt-answer").addEventListener("click", ntAnswer);
   ntEl("nt-close").addEventListener("click", ntAway);
   ntEl("nt-done").addEventListener("click", ntAway);
+  [ "picked", "rest" ].forEach(which => {
+    const b = ntEl(`nt-take-${which}`);
+    b.addEventListener("click", () => ntTake(which));
+    b.addEventListener("pointerenter", e => {
+      if (e.pointerType === "mouse" && !b.disabled) ntShowTake(which);
+    });
+    b.addEventListener("pointerleave", () => ntShowTake(null));
+  });
   const undo = async () => {
     if (nt.busy || nt.drag) return;
     nt.busy = true;

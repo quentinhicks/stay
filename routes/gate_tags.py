@@ -6,6 +6,7 @@ import ntag
 import qr_judge
 import storage
 from web import app, _config_file, _update_config
+from storage import Refused
 from routes.gates import _scan_local_hhmm
 
 
@@ -30,11 +31,11 @@ def nfc_tags_route():
     d = request.get_json() or {}
     uid = _tag_uid(d.get('uid'))
     if len(uid) != 14:
-        return jsonify({'error': 'the UID is 7 bytes — 14 hex characters'}), 400
+        raise Refused('the UID is 7 bytes — 14 hex characters')
     label = (d.get('label') or '').strip() or ('Tag ' + uid[-4:])
     tag = storage.nfc_add_tag(label, uid)
     if not tag:
-        return jsonify({'error': 'a tag with that UID is already set up'}), 409
+        raise Refused('a tag with that UID is already set up', 409)
     return jsonify(_nfc_payload(tag)), 201
 
 
@@ -42,23 +43,23 @@ def nfc_tags_route():
 def nfc_tag_route(tag_id):
     tag = storage.nfc_tag(tag_id)
     if not tag:
-        return jsonify({'error': 'unknown tag'}), 404
+        raise Refused('unknown tag', 404)
     if request.method == 'DELETE':
         for row in storage.qr_all_tags():
             if row['tag_id'] != tag_id:
                 continue
             bare = _uncovered_if(row['node_id'], row['id'], None)
             if bare:
-                return jsonify({'error': 'without this tag nothing could clear ' + row['node_label']
-                                         + ' on ' + qr_judge.day_names(bare) + ' — give another tag those '
-                                         'days, move the gate to link proof, or pause it first'}), 400
+                raise Refused('without this tag nothing could clear ' + row['node_label']
+                              + ' on ' + qr_judge.day_names(bare) + ' — give another tag those '
+                              'days, move the gate to link proof, or pause it first')
         storage.nfc_delete_tag(tag_id)
         return jsonify({'ok': True})
     d = request.get_json(silent=True) or {}
     if 'label' in d:
         label = (d.get('label') or '').strip()
         if not label:
-            return jsonify({'error': 'a tag needs a name'}), 400
+            raise Refused('a tag needs a name')
         tag = storage.nfc_rename_tag(tag_id, label)
     return jsonify(_nfc_payload(tag))
 
@@ -67,21 +68,21 @@ def nfc_tag_route(tag_id):
 def post_accountability_tag(id):
     node = next((n for n in storage.qr_get_nodes() if n['id'] == id), None)
     if not node:
-        return jsonify({'error': 'unknown node'}), 404
+        raise Refused('unknown node', 404)
     d = request.get_json() or {}
     try:
         tag = storage.nfc_tag(int(d.get('tag_id')))
     except (TypeError, ValueError):
         tag = None
     if not tag:
-        return jsonify({'error': 'pick a tag from the registry — set it up under Tags first'}), 400
+        raise Refused('pick a tag from the registry — set it up under Tags first')
     days = qr_judge.norm_days(d.get('days_of_week'))
     if days == '':
-        return jsonify({'error': 'a tag needs at least one day'}), 400
+        raise Refused('a tag needs at least one day')
     hard = (node.get('proof_mode') or 'link') == 'tag'
     row = storage.qr_assign_tag(id, tag['id'], days, active=0 if hard else 1)
     if not row:
-        return jsonify({'error': 'that tag is already on this gate — give it more days instead'}), 409
+        raise Refused('that tag is already on this gate — give it more days instead', 409)
     if hard:
         row['pending_live_at'] = storage.qr_pend_tag_live(row['id'])
     row['keys_set'] = tag['uid'].upper() in ntag.load_keys()
@@ -103,15 +104,15 @@ def _uncovered_if(node_id, assign_id, change, keyed=None):
 def patch_accountability_tag(tag_id):
     tag = next((t for t in storage.qr_all_tags() if t['id'] == tag_id), None)
     if not tag:
-        return jsonify({'error': 'unknown tag'}), 404
+        raise Refused('unknown tag', 404)
     hard = (tag.get('proof_mode') or 'link') == 'tag'
 
     if request.method == 'DELETE':
         bare = _uncovered_if(tag['node_id'], tag_id, None)
         if bare:
-            return jsonify({'error': 'without this tag nothing could clear ' + tag['node_label']
-                                     + ' on ' + qr_judge.day_names(bare) + ' — give another tag those '
-                                     'days, move the gate to link proof, or pause it first'}), 400
+            raise Refused('without this tag nothing could clear ' + tag['node_label']
+                          + ' on ' + qr_judge.day_names(bare) + ' — give another tag those '
+                          'days, move the gate to link proof, or pause it first')
         storage.qr_delete_tag(tag_id)
         return jsonify({'ok': True})
 
@@ -127,14 +128,14 @@ def patch_accountability_tag(tag_id):
         elif not want and tag['active']:
             bare = _uncovered_if(tag['node_id'], tag_id, {'active': 0})
             if bare:
-                return jsonify({'error': 'pausing it would leave nothing to clear '
-                                         + tag['node_label'] + ' on ' + qr_judge.day_names(bare)}), 400
+                raise Refused('pausing it would leave nothing to clear '
+                              + tag['node_label'] + ' on ' + qr_judge.day_names(bare))
             storage.qr_unpend_tag(tag_id)
             fields['active'] = 0
     if 'days_of_week' in d:
         want = qr_judge.norm_days(d.get('days_of_week'))
         if want == '':
-            return jsonify({'error': 'a tag needs at least one day — take it off the gate instead'}), 400
+            raise Refused('a tag needs at least one day — take it off the gate instead')
         if want == tag.get('days_of_week'):
             storage.qr_unpend_tag_days(tag_id)
         else:
@@ -143,9 +144,9 @@ def patch_accountability_tag(tag_id):
                                 'apply_at': storage.qr_pend_tag_days(tag_id, want)})
             bare = _uncovered_if(tag['node_id'], tag_id, {'days_of_week': want})
             if bare:
-                return jsonify({'error': 'nothing else clears ' + tag['node_label'] + ' on '
-                                         + qr_judge.day_names(bare) + ' — give another tag those days '
-                                         'first'}), 400
+                raise Refused('nothing else clears ' + tag['node_label'] + ' on '
+                              + qr_judge.day_names(bare) + ' — give another tag those days '
+                              'first')
             storage.qr_unpend_tag_days(tag_id)
             fields['days_of_week'] = want
     if not fields:
@@ -158,14 +159,14 @@ def put_nfc_tag_keys(tag_id):
     ''
     tag = storage.nfc_tag(tag_id)
     if not tag:
-        return jsonify({'error': 'unknown tag'}), 404
+        raise Refused('unknown tag', 404)
     d = request.get_json() or {}
     pair = {}
     for name, field in (('meta', 'meta'), ('mac', 'mac')):
         raw = re.sub(r'[^0-9A-Fa-f]', '', str(d.get(field) or ''))
         if len(raw) != 32:
-            return jsonify({'error': 'the ' + name + ' key is 16 bytes — '
-                                     '32 hex characters'}), 400
+            raise Refused('the ' + name + ' key is 16 bytes — '
+                          '32 hex characters')
         pair[field] = raw.upper()
     keys = dict(_config_file().get('ntag_keys') or {})
     keys[tag['uid'].upper()] = pair
@@ -177,7 +178,7 @@ def put_nfc_tag_keys(tag_id):
 def delete_nfc_tag_keys(tag_id):
     tag = storage.nfc_tag(tag_id)
     if not tag:
-        return jsonify({'error': 'unknown tag'}), 404
+        raise Refused('unknown tag', 404)
     uid = tag['uid'].upper()
     keyed = {u.upper() for u in ntag.load_keys()} - {uid}
     for row in storage.qr_all_tags():
@@ -185,9 +186,9 @@ def delete_nfc_tag_keys(tag_id):
             continue
         bare = _uncovered_if(row['node_id'], None, None, keyed)
         if bare:
-            return jsonify({'error': 'clearing these keys would leave '
-                                     + row['node_label'] + ' with no way to be '
-                                     'cleared on ' + qr_judge.day_names(bare)}), 400
+            raise Refused('clearing these keys would leave '
+                          + row['node_label'] + ' with no way to be '
+                          'cleared on ' + qr_judge.day_names(bare))
     keys = dict(_config_file().get('ntag_keys') or {})
     keys.pop(uid, None)
     _update_config({'ntag_keys': keys})
@@ -198,7 +199,7 @@ def delete_nfc_tag_keys(tag_id):
 def accountability_node_taps(id):
     ''
     if not any(n['id'] == id for n in storage.qr_get_nodes()):
-        return jsonify({'error': 'unknown gate'}), 404
+        raise Refused('unknown gate', 404)
     out = []
     for t in storage.qr_recent_taps(id):
         out.append(dict(t, at=_scan_local_hhmm(t['tapped_at'], '%m-%d %H:%M')))

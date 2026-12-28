@@ -10,12 +10,20 @@ PLAN_GRAMMAR = """A day's plan is text, one line per block, in order:
 19-21. CWR201:                       a category alone, holding the blocks indented under it
   19-19:10. Walk to the library
   19:10-21. Find book, read
-15-17. @ LIBRARY.                     only a place: where he has to be, taking no hours
+11-13. @ Plane                       only a PLACE: where he is for those hours, taking none of them
+  11-12. HIS201: Read ch. 4          what he does there: an ordinary block, indented under the place or not
+  12-13. Nap
 !12-12:10. Photo of problems 1-4     ! makes it a PHOTO GATE (money may ride on it), !! a strict one
 ~~16-17. Gym~~                       crossed out: draws nothing
 
 - Write 24-hour times. An hour of 12 or less is read as the next one at or after the line before, so 1 after 9 is
   13:00. A line may start after midnight, up to 06:00: 23:30-0:30, then 0:30-1.
+- A place line says where he is, not what he does: the activity may be anything, and may change while the place
+  stays. Whatever block falls in its hours is done there, so it has to be something that can be. A calendar event
+  that only puts him somewhere (a flight, a train ride) is written as a place with the event's exact hours, and is
+  then drawn as that outline; what he does during it goes in blocks over the same hours. Never write the event as
+  a block as well. An event that is itself the activity (a meeting, an exam) stays an event.
+- A place's start before 7 in the morning needs its leading 0: 06:10-9. @ Plane.
 - A category is an area's name, or any word; the same word always has the same colour.
 - To-dos left when their block ends go back to the to-do list by themselves.
 - A photo gate's line locks when its hours begin: until the day is over it cannot be changed."""
@@ -28,8 +36,10 @@ TOPICS = {
         ('GET /api/day-plans/find', '?q=words: the days whose plan has a block or place by that name'),
         ('POST /api/plan-blocks/nest', '{date, line, start: minutes}: put a block under another of its category there'),
         ('POST /api/plan-blocks/move', '{blocks: [{date, line}], days, minutes}'),
-        ('POST /api/plan-blocks/retime', '{date, blocks: [{line, was: [start, end], to: [start, end]}]}'),
-        ('POST /api/plan-blocks/float', '{date, line}: off the day, into groupings'),
+        ('POST /api/plan-blocks/retime', '{date, blocks: [{line, was: [start, end], to: [start, end], out: true when '
+         'it leaves the block holding it}]}'),
+        ('POST /api/plan-blocks/float', '{date, blocks: [{line, was: [start, end]}]}: off the day, into groupings; '
+         'plan_to_groupings does it, and can be undone'),
         ('GET /api/plan-gates', '?date=: its photo gates, where each stands and what was sent'),
     ]),
     'groupings': ('blocks with no time yet, and the to-dos in them', 'Use the grouping_ tools and task_move.', [
@@ -45,7 +55,7 @@ TOPICS = {
     ]),
     'tasks': ('to-dos, the inbox, waiting, someday, what is on a day', """Use the task_ tools; these are the rest.
 An item's fields, for POST and PATCH /api/inbox: content; status (null: captured, not clarified; active; waiting;
-on_hold: someday); area_id or domain_id; project_id; list_id; on_projects (true: loose on Projects, off the to-do
+on_hold: someday); area_id; project_id; list_id; on_projects (true: loose on Projects, off the to-do
 list); defer_until (hidden until that day); deadline; notes; tags (space-separated: p1 p2 p3 priority, 5m 15m 45m 2h
 estimate, multitask, his own); waiting_on; chase_on; after_id (waits for that item); started_at (its dot);
 entered_at "now" (back to the end of the list); kind "project" or "item"; group_id null (out of its grouping).
@@ -67,11 +77,11 @@ There is no archive: finishing and deleting are the same DELETE.""", [
         ('DELETE /api/engage/placements/<int:item_id>', '?date=: off that day'),
         ('GET /api/calendar/tasks', '?from=&to=: every placed to-do in a range'),
     ]),
-    'projects': ('projects and what is in them, areas, domains, the Horizons pages', """A project is an item of kind
-"project"; its actions are items with its project_id, and projects nest. An area belongs to a domain or to none.
+    'projects': ('projects and what is in them, areas, the Horizons pages', """A project is an item of kind
+"project"; its actions are items with its project_id, and projects nest.
 The Horizons documents are settings: horizon_areas, horizon_goals, horizon_purpose (topic settings).""", [
         ('GET /api/projects', '?area_id= to narrow; action_count 0 means it has no next action'),
-        ('POST /api/projects', '{content, area_id or domain_id}; its actions: task_add with to=project'),
+        ('POST /api/projects', '{content, area_id}; its actions: task_add with to=project'),
         ('PATCH /api/projects/<int:id>', '{content}: rename. Its other fields: PATCH /api/inbox/<id>'),
         ('DELETE /api/projects/<int:id>', 'the project and every action in it; ?actions=keep moves them up a level instead. '
          'Use project_delete, which can be undone'),
@@ -79,20 +89,17 @@ The Horizons documents are settings: horizon_areas, horizon_goals, horizon_purpo
         ('POST /api/inbox/<int:id>/to-list', '{list_id}: a whole project (or action) becomes one item of a list, its '
          'steps in its notes'),
         ('GET /api/areas', 'all areas'),
-        ('POST /api/areas', '{name, domain_id}'),
-        ('PATCH /api/areas/<int:id>', 'ONE of {name}, {domain_id}, {active}, {type}, {qr_node_id: the gate it is tied to}'),
+        ('POST /api/areas', '{name}'),
+        ('PATCH /api/areas/<int:id>', '{name, active: 0|1 (paused)}'),
         ('DELETE /api/areas/<int:id>', 'ask first: things are filed under it'),
         ('PUT /api/areas/order', '{ids: [every area, in order]}'),
-        ('GET /api/domains', 'all domains'),
-        ('POST /api/domains', '{name, color: "#rrggbb"}'),
-        ('PATCH /api/domains/<int:id>', '{name, active, color}'),
-        ('DELETE /api/domains/<int:id>', 'ask first'),
         ('GET /api/vision', 'the photos on Vision'),
         ('DELETE /api/vision/<name>', 'ask first: the photo is gone'),
     ]),
     'lists': ('the Lists page: directories, lists, documents', """GET /api/ref gives every entry: kind "dir", "list"
 (its items are to-dos, moved with task_move and added with task_add to=list) or "doc" (markdown in body), and the
-parent_id of its directory (null: at the top). A document's text is replaced whole, so send `base`, the body you read:
+parent_id of its directory (null: at the top). An item moved out of a list goes on showing in it, `sent_to` saying where
+it is now, until it is done or moved into a list; task_move does this by itself. A document's text is replaced whole, so send `base`, the body you read:
 if he changed it since, nothing is written.""", [
         ('GET /api/ref', 'everything on the page, items included'),
         ('POST /api/ref/lists', '{name, kind: "list"|"doc"|"dir", parent_id, body}'),
@@ -106,7 +113,7 @@ if he changed it since, nothing is written.""", [
     'week': ('weekly blocks, and one date\'s changes to them', 'Use the week_ and day_ tools. ' + DAYS +
              ' priority (1 to 3) is the one field they do not carry.', [
         ('GET /api/blocks', 'the weekly blocks'),
-        ('POST /api/blocks', '{label, color, days: [0..6], start_time, end_time, area_id, domain_id, location_id, '
+        ('POST /api/blocks', '{label, color, days: [0..6], start_time, end_time, area_id, location_id, '
          'description, priority}'),
         ('PATCH /api/blocks/<int:id>', 'the whole row, its day_of_week as digits; {active}; or with effective_from only what changes'),
         ('DELETE /api/blocks/<int:id>', '?effective_from='),
@@ -121,7 +128,6 @@ if he changed it since, nothing is written.""", [
         ('DELETE /api/day-blocks/<int:id>', 'remove it'),
         ('GET /api/blocks/day', '?date=&all=1: the blocks in force that day'),
         ('GET /api/calendar/days', '?from=&to=: blocks, changes and plans, by day'),
-        ('GET /api/engage/day', 'today as Now reads it'),
         ('GET /api/blocks/export.ics', 'the blocks as a calendar file'),
     ]),
     'events': ('Google Calendar events and which calendars are read', """An event's times are its own: moving or
@@ -147,7 +153,7 @@ event_id its creation answered. uid and start are the event's from GET /api/gcal
 kind: weekly (days_of_week, interval in weeks); every_n_days (interval); monthly_date (the anchor's day, interval in
 months, 12 is yearly); monthly_nth (nth, weekday). anchor_date is the first day it can fall on.""", [
         ('GET /api/recurring', 'all of them'),
-        ('POST /api/recurring', '{name, kind, anchor_date, interval, days_of_week, nth, weekday, area_id or domain_id, '
+        ('POST /api/recurring', '{name, kind, anchor_date, interval, days_of_week, nth, weekday, area_id, '
          'project_id, notes, spawn: "item"|"project", deadline_md: "MM-DD"}'),
         ('PATCH /api/recurring/<int:id>', 'any of those, and {active: 0|1} to pause'),
         ('DELETE /api/recurring/<int:id>', 'it stops coming back; one already on the list stays'),
@@ -157,11 +163,6 @@ months, 12 is yearly); monthly_nth (nth, weekday). anchor_date is the first day 
         ('DELETE /api/occasions/<int:id>', 'ask first'),
         ('POST /api/occasions/<int:id>/items', '{content, area_id, project_id, tags, notes}'),
         ('DELETE /api/occasions/items/<int:item_id>', 'take one of its to-dos out'),
-        ('GET /api/routine-items', 'checklists kept on routine areas'),
-        ('POST /api/routine-items', '{area_id, content}'),
-        ('PATCH /api/routine-items/<int:id>', '{content, done}'),
-        ('DELETE /api/routine-items/<int:id>', 'remove a line'),
-        ('POST /api/routine-items/restore', 'the row, as it was: put it back'),
     ]),
     'gates': ('gates: their days, schedules, proof, tags and record', """Use the gates_ tools (list_gates, get_day,
 set_day_window, call_off_day, set_weekly_schedule and so on). Real money rides on gates: ask before any change he did
@@ -208,63 +209,16 @@ them; on any other day they move freely. Which gate each has is the setting qr_w
         ('POST /api/accountability/nodes/<int:id>/tags', '{tag_id, days_of_week}: that tag clears that gate'),
         ('PATCH /api/accountability/tags/<int:tag_id>', 'the assignment\'s id: {days_of_week} or {active}'),
         ('DELETE /api/accountability/tags/<int:tag_id>', 'the tag no longer clears that gate'),
-        ('GET /api/schedules', '?date=&unnamed=1: schedules by uid'),
         ('POST /api/schedules', '{kind: "rule", title, start: "2026-12-28T09:00:00", duration: "PT1H30M", '
          'recurrenceRules: [{"@type": "RecurrenceRule", frequency: "weekly", byDay: [{"@type": "NDay", day: "mo"}]}]}; '
          'or {kind: "schedule", title, entries: [uids]} for several together'),
-        ('PATCH /api/schedules/<uid>', 'the same fields'),
-        ('DELETE /api/schedules/<uid>', 'whatever used it keeps its hours'),
     ]),
-    'places': ('saved places, and tags that show a to-do only where, when or on what it can be done',
-               'A tag here is a word in an item\'s tags. An item whose tag does not match right now is hidden.', [
+    'places': ('saved places, which a block or a gate can name', '', [
         ('GET /api/locations', 'his places'),
         ('GET /api/geocode', '?q=address: candidates with lat and lng'),
         ('POST /api/locations', '{name, lat, lng, radius_m}'),
         ('PATCH /api/locations/<int:id>', '{name, active}'),
         ('DELETE /api/locations/<int:id>', 'ask first'),
-        ('GET /api/locations/<int:id>/items', '?date=: what can be done there'),
-        ('GET /api/tag-locations', 'which tag means which place'),
-        ('POST /api/tag-locations', '{tag, location_id}'),
-        ('DELETE /api/tag-locations/<tag>', 'untie it'),
-        ('GET /api/tag-times', 'which tag means which hours'),
-        ('POST /api/tag-times', '{tag, source_uid: a schedule (topic gates)}'),
-        ('DELETE /api/tag-times/<tag>', 'untie it'),
-        ('GET /api/tag-devices', 'which tag means which device'),
-        ('POST /api/tag-devices', '{tag, device: "pc"|"phone"}'),
-        ('DELETE /api/tag-devices/<tag>', 'untie it'),
-        ('GET /api/tag-daily', '?date=: the tags asked about each morning, and the answers'),
-        ('POST /api/tag-daily', '{tag, on}'),
-        ('POST /api/tag-daily/answer', '{tag, date, applies: true|false|null}'),
-    ]),
-    'tracking': ('daily questions, journal, habits, experiments, the weekly review', DAYS + """
-These are his own answers: write only what he tells you, for the day he means.""", [
-        ('GET /api/metrics', 'the daily questions'),
-        ('POST /api/metrics', '{name, kind: scale|count|yesno|text|tags, prompt, scale_min, scale_max, unit, '
-         'days_of_week, options}'),
-        ('PATCH /api/metrics/<int:id>', 'any of those, and {active, position}'),
-        ('DELETE /api/metrics/<int:id>', 'ask first; {active: 0} pauses it and keeps its answers'),
-        ('GET /api/metrics/step/<int:step_id>', '?date=: one step\'s questions and answers'),
-        ('PUT /api/metrics/entry', '{metric_id, step_id, date, value}'),
-        ('GET /api/metrics/overview', '?days=&end='),
-        ('GET /api/metrics/<int:id>/history', '?start=&end='),
-        ('GET /api/journal', 'the journal by day'),
-        ('PATCH /api/journal/<date>', '{bottleneck, problem, active_experiment, rating: 1 to 7, habit_mark: '
-         'ehh|good|great}'),
-        ('GET /api/habits', '?date=: habits and experiments'),
-        ('POST /api/habits', '{content}'),
-        ('PATCH /api/habits/<int:id>', '{status: forming|graduated|dropped, verdict}'),
-        ('POST /api/habits/<int:id>/mark', '{date, mark: ehh|good|great, effort: auto|deliberate}'),
-        ('POST /api/habit-experiments', '{content}; one runs at a time'),
-        ('PATCH /api/habit-experiments/<int:id>', '{content}, {resolution, date, next} to end it, or {outcome: '
-         'extend|habit|drop}'),
-        ('POST /api/habit-experiments/<int:id>/reopen', 'undo the ending'),
-        ('GET /api/gtd-review', 'the week\'s review'),
-        ('POST /api/gtd-review/finish', '{week: its Monday, note, habit}'),
-        ('GET /api/observations', '?since=: switches and interruptions'),
-        ('POST /api/observations', '{kind: "switch"|"interruption", note}'),
-        ('GET /api/sheets', 'the deadline list from his spreadsheet'),
-        ('POST /api/sheets/refresh', 'read the spreadsheet again'),
-        ('PATCH /api/sheets/<int:row_index>/done', 'mark a deadline done'),
     ]),
     'settings': ('display, timezone, the Horizons documents, connections, windows, check-ins he asks for', """PATCH /api/settings keys he
 sets on the pages: theme (light|dark), timezone (GET /api/timezones, or any other IANA name), block_notice (1|0: the notification when a block
@@ -281,7 +235,6 @@ Kept in each browser and out of your reach: which days and kinds of thing the Ca
         ('POST /api/notify/test', 'one test message to his phone; the answer says why it did not go'),
         ('GET /api/about', 'the app\'s address'),
         ('GET /api/login', 'whether signing in is on'),
-        ('POST /api/panel/toggle', 'the small NOW window, on or off'),
         ('GET /api/now-steps', 'the steps still open on Now'),
         ('PATCH /api/now-steps/<int:id>', '{open: false} crosses one off, true brings it back'),
         ('GET /api/assistant/changes', 'what assistants changed, newest first'),
@@ -296,7 +249,6 @@ Kept in each browser and out of your reach: which days and kinds of thing the Ca
 HIS = 'only the person does this'
 WINDOW = "a keyboard shortcut's own door to this computer's windows"
 MACHINE = 'one part of the app talking to another'
-SOCIAL = 'the feature is switched off'
 
 NOT_FOR = {
     'POST /api/plan-gates/<int:id>/proof': HIS,
@@ -306,6 +258,7 @@ NOT_FOR = {
     'POST /api/claude/check': HIS,
     'PUT /api/nfc-tags/<int:tag_id>/keys': 'a secret, which he types himself',
     'DELETE /api/nfc-tags/<int:tag_id>/keys': 'a secret, which he clears himself',
+    'POST /api/plan-blocks/unfloat': "an undo's: undo_last sends it",
     'POST /api/login/on': HIS,
     'POST /api/login/off': HIS,
     'POST /api/login/key': MACHINE,
@@ -322,31 +275,16 @@ NOT_FOR = {
     'POST /api/plan-gates/judge': MACHINE,
     'POST /api/plan-gates/<int:id>/notified': MACHINE,
     'POST /api/plan-gates/proofs/<int:id>/verdict': MACHINE,
-    'POST /api/arrival': MACHINE,
-    'GET /api/locations/waypoints': MACHINE,
-    'GET /api/owntracks/config': MACHINE,
-    'GET /api/owntracks/install': MACHINE,
     'GET /api/batch': MACHINE,
+    'GET /api/window-code': MACHINE,
     'POST /api/panel/clarify': WINDOW,
     'POST /api/panel/gcal': WINDOW,
-    'POST /api/panel/hide': WINDOW,
-    'POST /api/panel/interrupted': WINDOW,
     'POST /api/panel/privacy': WINDOW,
-    'POST /api/panel/saved': WINDOW,
-    'POST /api/panel/switch': WINDOW,
-    'GET /api/social': SOCIAL,
-    'GET /api/social/day': SOCIAL,
-    'PUT /api/social/anchor': SOCIAL,
-    'PATCH /api/social/levels/<int:id>': SOCIAL,
-    'POST /api/social/reps': SOCIAL,
-    'DELETE /api/social/reps/<int:id>': SOCIAL,
-    'POST /api/social/specs': SOCIAL,
-    'DELETE /api/social/specs/<int:id>': SOCIAL,
 }
 
 UNSAID = {
     'PUT /api/day-marks/<role>': ('usual',),
-    'POST /api/plan-blocks/float': ('id', 'label', 'dur_min', 'tasks'),
+    'POST /api/plan-blocks/float': ('id', 'label', 'start', 'line'),
     'POST /api/groups': ('id',),
     'POST /api/day-blocks': ('id',),
     'POST /api/inbox': ('capture_key',),

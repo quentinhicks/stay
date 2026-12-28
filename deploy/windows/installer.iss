@@ -38,6 +38,9 @@ Name: startup; Description: "Open it when I sign in to Windows"; Flags: unchecke
 [InstallDelete]
 ; An update leaves none of the last version's files behind.
 Type: filesandordirs; Name: "{app}\_internal"
+; The windows' code the app fetched itself (window_code.py): it starts from this
+; version, and fetches again.
+Type: filesandordirs; Name: "{localappdata}\STAY\code"
 
 [Files]
 Source: "..\..\dist\STAY\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

@@ -10,6 +10,7 @@ import aggregator
 import storage
 from aggregator import fetch_gcal
 from web import app, config, _SEED_PALETTE
+from storage import Refused
 
 
 def _build_occurrences(events):
@@ -67,13 +68,13 @@ def gcal_move():
     d = request.get_json(force=True) or {}
     uid, start = d.get('uid'), d.get('start')
     if not uid or not start:
-        return jsonify({'error': 'uid and start are required'}), 400
+        raise Refused('uid and start are required')
     if request.method == 'DELETE':
         storage.clear_gcal_move(uid, start)
         return jsonify({'ok': True})
     new_start, new_end = d.get('new_start'), d.get('new_end')
     if not new_start or not new_end or new_end <= new_start:
-        return jsonify({'error': 'new_start and new_end must be a real span'}), 400
+        raise Refused('new_start and new_end must be a real span')
     storage.set_gcal_move(uid, start, new_start, new_end)
     return jsonify({'ok': True})
 
@@ -120,14 +121,14 @@ def _gcal_write_conf():
 def post_gcal_event():
     cal_id, creds, src = _gcal_write_conf()
     if not cal_id or not os.path.exists(creds):
-        return jsonify({'error': 'Calendar writes not configured: set '
-                        'gcal_write_calendar_id in config.json and put the '
-                        f'service-account JSON at {creds}'}), 400
+        raise Refused('Calendar writes not configured: set '
+             'gcal_write_calendar_id in config.json and put the '
+             f'service-account JSON at {creds}')
     data = request.get_json()
     summary = (data.get('summary') or '').strip()
     day, start, end = data.get('date'), data.get('start'), data.get('end')
     if not summary or not day or not start:
-        return jsonify({'error': 'summary, date and start are required'}), 400
+        raise Refused('summary, date and start are required')
     start_dt = datetime.strptime(f'{day}T{start}', '%Y-%m-%dT%H:%M')
     end_dt = (datetime.strptime(f'{day}T{end}', '%Y-%m-%dT%H:%M')
               if end else start_dt + timedelta(minutes=60))
@@ -137,7 +138,7 @@ def post_gcal_event():
         created = aggregator.create_gcal_event(creds, cal_id, summary,
                                                start_dt, end_dt)
     except Exception as e:
-        return jsonify({'error': f'Google refused the write: {e}'}), 502
+        raise Refused(f'Google refused the write: {e}', 502)
     if src:
         storage.insert_gcal_event(src, created['uid'], summary,
                                   start_dt.strftime('%Y-%m-%dT%H:%M:%S'),
@@ -149,11 +150,11 @@ def post_gcal_event():
 def delete_gcal_event_route(event_id):
     cal_id, creds, src = _gcal_write_conf()
     if not cal_id or not os.path.exists(creds):
-        return jsonify({'error': 'Calendar writes not configured'}), 400
+        raise Refused('Calendar writes not configured')
     try:
         aggregator.delete_gcal_event(creds, cal_id, event_id)
     except Exception as e:
-        return jsonify({'error': f'Google refused the delete: {e}'}), 502
+        raise Refused(f'Google refused the delete: {e}', 502)
     uid = request.args.get('uid', '')
     if src and uid:
         storage.delete_gcal_event_by_uid(src, uid)
@@ -190,11 +191,11 @@ def post_calendar():
     url = (data.get('url') or '').strip()
     color = data.get('color') or _SEED_PALETTE[0]
     if not url:
-        return jsonify({'error': 'url is required'}), 400
+        raise Refused('url is required')
     try:
         name, events = aggregator.fetch_gcal_named(url)
     except Exception:
-        return jsonify({'error': 'Could not fetch a valid iCal feed from that URL'}), 400
+        raise Refused('Could not fetch a valid iCal feed from that URL')
     if not name:
         name = 'Untitled calendar'
     source = storage.create_calendar_source(name, url, color)

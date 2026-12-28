@@ -47,7 +47,6 @@
   flex: none;
   align-self: center;
   display: flex;
-  align-items: center;
   padding: 0 0 3px;
   margin-top: 5px;
   line-height: 1.2;
@@ -78,20 +77,6 @@
 @media (min-width: 900px) {
   #top-nav { padding: env(safe-area-inset-top) 24px 0 32px; gap: 8px; }
   .tn-tabs { gap: 26px; }
-}
-
-
-#bar-mode {
-  font: 10px var(--font-mono);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 9px;
-  padding: 1px 7px;
-  max-width: 130px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: none;
 }
 #eg-capture {
   flex: 1;

@@ -2,20 +2,12 @@ const _MONTHS_SHORT = [ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", 
 
 const _MONTHS_LONG = [ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" ];
 
-function isoToAmPm(isoStr) {
-  const d = new Date(isoStr);
-  const h = d.getHours(), m = d.getMinutes();
-  const period = h < 12 ? "am" : "pm";
-  const hour = h % 12 || 12;
-  return `${hour}:${String(m).padStart(2, "0")}${period}`;
+function hhmmToAmPm(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")}${h < 12 ? "am" : "pm"}`;
 }
 
-function hhmmToAmPm(hhmmStr) {
-  const [h, m] = hhmmStr.split(":").map(Number);
-  const period = h < 12 ? "am" : "pm";
-  const hour = h % 12 || 12;
-  return `${hour}:${String(m).padStart(2, "0")}${period}`;
-}
+const isoToAmPm = iso => hhmmToAmPm(clockHHMM(isoMin(iso)));
 
 function isoMin(iso) {
   const d = new Date(iso);
@@ -41,4 +33,11 @@ function viewDay() {
 
 function formatTodoDate(date) {
   return `${weekdayOf(date).long}, ${_MONTHS_LONG[date.getMonth()]} ${date.getDate()}`;
+}
+
+function humanMinutes(m) {
+  if (!m) return "";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} hr ${r}` : `${h} hr`;
 }

@@ -8,8 +8,6 @@ const SETTINGS_WIDE = window.matchMedia("(min-width: 900px)");
 
 const beCounts = {};
 
-const METRICS_SHOWN = false;
-
 const SETTINGS_SECTIONS = [ {
   key: "help",
   name: "Help",
@@ -17,35 +15,11 @@ const SETTINGS_SECTIONS = [ {
   desc: "What each part does, and a tour of it.",
   summary: () => ""
 }, {
-  key: "today",
-  name: "Today",
-  group: "You",
-  show: () => METRICS_SHOWN,
-  desc: "Today's answers: your metrics, the journal, and the context questions. " + "Tap an answer again to clear it.",
-  summary: () => {
-    const due = (trackingView.metrics || []).filter(m => m.due);
-    const done = due.filter(m => todayEntry(m)).length;
-    return due.length ? `${done}/${due.length} answered` : "";
-  }
-}, {
-  key: "tracking",
-  name: "Tracking",
-  group: "You",
-  show: () => METRICS_SHOWN,
-  desc: "What your metrics have said, habits and experiments.",
-  summary: () => plural((trackingView.metrics || []).filter(m => m.answered).length, "metric")
-}, {
   key: "blocks",
   name: "Blocks",
   group: "Your week",
   desc: "Recurring windows the day is built around.",
   summary: () => `${beCounts.blocks || 0} set`
-}, {
-  key: "times",
-  name: "Times",
-  group: "Your week",
-  desc: "Rules are single patterns. Schedules gather rules, or follow something else.",
-  summary: () => plural(beCounts.times, "schedule")
 }, {
   key: "recurring",
   name: "Recurring",
@@ -68,21 +42,14 @@ const SETTINGS_SECTIONS = [ {
   key: "locations",
   name: "Locations",
   group: "Where and what",
-  desc: "Places a gate or a context tag can be pinned to.",
+  desc: "Places a gate or a block can be pinned to.",
   summary: () => String(beCounts.locations || 0)
 }, {
   key: "qr",
   name: "Gates",
   group: "Where and what",
-  desc: "Every gate: its settings, the day, the money and the record.",
+  desc: "Every gate: its settings, the money and the record.",
   summary: () => plural(beCounts.qr, "gate")
-}, {
-  key: "metrics",
-  name: "Metrics",
-  group: "Where and what",
-  show: () => METRICS_SHOWN,
-  desc: "The questions you track about yourself. Answered in Today, read back in Tracking.",
-  summary: () => plural((metricsView.all || []).filter(m => m.active).length, "metric")
 }, {
   key: "calendars",
   name: "Calendars",
@@ -105,7 +72,7 @@ const SETTINGS_SECTIONS = [ {
   key: "display",
   name: "Display",
   group: "App",
-  desc: "Theme, timezone, and the NOW panel and notifications.",
+  desc: "Theme, timezone and notifications.",
   summary: () => `${document.documentElement.classList.contains("theme-light") ? "Light" : "Dark"}` + ` · ${currentTimezone().split("/").pop().replace(/_/g, " ")}`
 }, {
   key: "coach",
@@ -483,16 +450,19 @@ function markSettingsIndex() {
   });
 }
 
+function closeSettingsSheets() {
+  if (seSheet.kind) closeSeSheet();
+  if (gatesView.sheet) closeGateSheet();
+}
+
 function openSettingsSection(key) {
-  if (key !== settingsView.section && seSheet.kind) closeSeSheet();
+  if (key !== settingsView.section) closeSettingsSheets();
   settingsView.section = key;
   paintSettingsNav();
-  if (key === "times") renderSchedules();
   if (key === "config") {
     configView.status = "";
     loadConfigRows();
   }
-  if (key === "metrics") loadMetrics().then(renderMetricsSettings);
   if (key === "about") loadAbout();
   if (key === "help") renderHelp();
   if (key === "assistant") loadAssistantChanges();
@@ -502,13 +472,11 @@ function openSettingsSection(key) {
     paintCoachPrefs();
     refreshCoachPrefs();
   }
-  if (key === "tracking") openTracking();
-  if (key === "today") refreshTracking();
-  if (key === "qr") mountGatesFrame();
+  if (key === "qr") loadGates();
 }
 
 function backToSettingsIndex() {
-  closeSeSheet();
+  closeSettingsSheets();
   settingsView.section = null;
   renderSettingsIndex();
   paintSettingsNav();

@@ -8,7 +8,7 @@ import schedule
 
 from .base import DB_PATH, _new_uid
 from .dated import _pendings
-from .areas import FILED_TABLES, filing_updates
+from .areas import FILED_TABLES
 from .recurring import RRULE_EPOCH
 from .gates import _window_duration
 
@@ -349,12 +349,11 @@ def _routines_to_lists(conn):
                 (target, text, item_pos))
             steps += 1
         if f.get('as_task'):
-            fl = filing_updates(f.get('area_id'), f.get('domain_id'))
             task = conn.execute(
-                """INSERT INTO recurring_task (name, area_id, domain_id, kind, days_of_week,
+                """INSERT INTO recurring_task (name, area_id, kind, days_of_week,
                                                interval, anchor_date, spawn)
-                   VALUES (?, ?, ?, 'weekly', ?, 1, ?, 'item')""",
-                (f['name'] or 'Routine', fl['area_id'], fl['domain_id'],
+                   VALUES (?, ?, 'weekly', ?, 1, ?, 'item')""",
+                (f['name'] or 'Routine', f.get('area_id'),
                  f.get('days_of_week') or '0123456',
                  date_cls.today().isoformat())).lastrowid
             conn.execute(

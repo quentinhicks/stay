@@ -341,9 +341,7 @@ async function refreshApp(byCoach) {
       return;
     }
     await flushOpenNotes();
-    const frame = document.getElementById("gates-frame");
-    const gates = currentRoute() === "settings/qr" && frame && frame.contentWindow;
-    const typed = unsavedTyping() || !!(gates && gates.unsavedTyping && gates.unsavedTyping());
+    const typed = unsavedTyping();
     const newer = !page.includes(`data-version="${document.documentElement.dataset.version}"`);
     if (newer && (!typed || !byCoach && Date.now() - refreshing.warned < 1e4)) {
       try {
@@ -360,7 +358,6 @@ async function refreshApp(byCoach) {
     await shell;
     await refreshVisible();
     if (!typed) {
-      if (gates) gates.location.reload();
       if (currentRoute().startsWith("settings") && !entrySheet.open) await openBlockEditor(settingsView.section);
     }
     const read = await refreshCalendar();
