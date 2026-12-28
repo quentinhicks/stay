@@ -4,12 +4,7 @@
 
 Software that provides freedom through giving you control of the future. Free for any use that is not commercial.
 
-![The Calendar page: a week of plans and events, with groupings and the to-do list beside it](docs/readme/calendar.png)
-
-<p>
-  <img src="docs/readme/phone-now.png" width="260" alt="The Now page on a phone: the block running, its tasks, and what comes next">
-  <img src="docs/readme/phone-calendar.png" width="260" alt="The Calendar on a phone: one day, with the gates already met">
-</p>
+![The Calendar page: four days of plans and events, with groupings and the to-do list beside it](docs/readme/calendar.png)
 
 ## What's the problem?
 
@@ -30,12 +25,12 @@ The STAY software is a piece of personal management software (similar to to-do l
 The main principle of this software: everything that one needs to know should be easy to reach, accessible from any platform. There are four pages, and a capture bar under all of them:
 
 * **Now:** the block that is running, its tasks, and what comes next. Nothing else. Typing in its field when you are stuck gets one small step back.
-* **Calendar:** for all time related tasks and activities, a week at a time (the first picture above). What is drawn on it:
+* **Calendar:** for all time related tasks and activities, a week or four days at a time (the picture above). What is drawn on it:
   * **Plans**: One day, written as text, one line for each stretch of time: `13-14:30. Work: Write the report`. Tasks go under a line.
   * **Events**: Specific scheduled events on a given day, read from Google Calendar.
   * **Blocks**: Larger recurring blocks of time scheduled out on a weekly basis.
   * **Gates**: Endpoints which verify that you did something at a specific point in time (below).
-  * **Groupings and to-dos**: Beside the week, tasks grouped into blocks that have no time yet, and the to-do list under them. Drag either onto a day.
+  * **Groupings and to-dos**: Beside the days, tasks grouped into blocks that have no time yet, and the to-do list under them. Drag either onto a day.
 * **Horizons:** the longer view, from projects and their next actions up through areas of accountability, goals, vision and purpose.
 * **Lists:** folders, lists and documents for whatever is worth keeping and is not a commitment.
 * **Capture:** There is a capture bar at the bottom of the screen for any thought that you feel like you need to write down without getting distracted from your current task. Clarify, beside it, takes what was captured one thing at a time and files it.
@@ -52,8 +47,6 @@ The main principle of this software: everything that one needs to know should be
 
 * Integrate [NFC tags](https://www.neural-revolution.com/post/adhd-brain-hacks-nfc-tags) to serve a unique URL specified by the app to verify you are exactly where the tag is, or have a photo judged
 * Can be connected to commitment contract software such as [Beeminder](https://www.beeminder.com/overview) to provide an accountability mechanism
-
-![The Gates page in Settings: three gates, how today stands, and charging switched off](docs/readme/gates.png)
 
 There are many more features not mentioned here, but they enhance these key components as opposed to adding to them. In addition, your instance of the app can be accessible on all platforms via web URL.
 

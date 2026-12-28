@@ -1,20 +1,8 @@
 import sqlite3
-from datetime import date as date_cls, datetime, timedelta, timezone
+from datetime import date as date_cls, timedelta
 
 from .base import get_conn, own_copy, _UNSET
 from .reviews import _week_start
-
-
-def _ts_key(ts):
-    if not ts:
-        return datetime.min.replace(tzinfo=timezone.utc)
-    try:
-        dt = datetime.fromisoformat(str(ts).replace('Z', '+00:00').replace(' ', 'T'))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt
-    except Exception:
-        return datetime.min.replace(tzinfo=timezone.utc)
 
 
 JOURNAL_METRICS = (
@@ -176,35 +164,6 @@ def upsert_journal_day(date, fields, updated_at=None):
     conn.commit()
     conn.close()
     return get_journal_day(date) or _empty_journal_day(date)
-
-
-def merge_journal_entries(entries):
-    conn = get_conn()
-    changed = 0
-    for e in entries or []:
-        d = e.get('date')
-        if not d:
-            continue
-        ts = e.get('updated_at') or datetime.now(timezone.utc).isoformat()
-        existing = conn.execute('SELECT updated_at FROM journal_day WHERE date = ?', (d,)).fetchone()
-        if existing and _ts_key(existing['updated_at']) >= _ts_key(ts):
-            continue
-        conn.execute(
-            '''INSERT INTO journal_day (date, bottleneck, active_experiment, rating, habit_mark, updated_at)
-               VALUES (?,?,?,?,?,?)
-               ON CONFLICT(date) DO UPDATE SET
-                 bottleneck = excluded.bottleneck,
-                 active_experiment = excluded.active_experiment,
-                 rating = excluded.rating,
-                 habit_mark = excluded.habit_mark,
-                 updated_at = excluded.updated_at''',
-            (d, e.get('bottleneck') or '', e.get('active_experiment') or '',
-             e.get('rating'), e.get('habit_mark'), ts)
-        )
-        changed += 1
-    conn.commit()
-    conn.close()
-    return changed
 
 
 def set_habit_week(week_start_date, habit):

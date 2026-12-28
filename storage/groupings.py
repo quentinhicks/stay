@@ -3,8 +3,7 @@ from datetime import date as date_cls, timedelta
 import day_plan
 
 from .base import get_conn
-from .areas import filing_updates
-from .day_plans import get_day_plan, _plan_block, _plan_names, _plan_placed, _plan_unplaced
+from .day_plans import get_day_plan, _plan_block, _plan_names, _plan_unplaced
 
 
 def _label_block(names, label, dur_min):
@@ -165,30 +164,6 @@ def plan_blocks_move(picked, days, minutes):
             return None, err
         texts[ymd] = text
     return texts, None
-
-
-def place_group(id, ymd, start_min):
-    conn = get_conn()
-    g = conn.execute('SELECT * FROM block_group WHERE id = ?', (id,)).fetchone()
-    if not g:
-        conn.close()
-        return None
-    conn.execute('DELETE FROM day_block WHERE group_id = ?', (id,))
-    b = _label_block(_plan_names(conn), g['label'], g['dur_min'])
-    f = filing_updates(b['area_id'], None if b['area_id'] else b['domain_id'])
-    start = int(start_min)
-    conn.execute('INSERT INTO day_block (date, start_min, end_min, label, color, area_id, domain_id, group_id)'
-                 ' VALUES (?,?,?,?,?,?,?,?)', (ymd, start, start + g['dur_min'], g['label'],
-                                               b['color'], f['area_id'], f['domain_id'], id))
-    for t in conn.execute('SELECT item_id FROM block_group_task WHERE group_id = ? ORDER BY position',
-                          (id,)).fetchall():
-        conn.execute('INSERT OR REPLACE INTO engage_placement (date, item_id, minute, anchor) '
-                     'VALUES (?, ?, ?, NULL)', (ymd, t['item_id'], start))
-        _plan_placed(conn, ymd, t['item_id'])
-    conn.execute('DELETE FROM block_group_task WHERE group_id = ?', (id,))
-    conn.commit()
-    conn.close()
-    return get_group(id)
 
 
 def float_group(id):

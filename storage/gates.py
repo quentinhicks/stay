@@ -534,16 +534,6 @@ def qr_scans_in_window(node_id, open_iso, close_iso):
     return [dict(r) for r in rows]
 
 
-def qr_recent_scans(limit=100):
-    conn = get_conn()
-    rows = conn.execute(
-        '''SELECT s.*, n.label, n.geofence_lat, n.geofence_lng, n.geofence_radius_m
-           FROM qr_scan s JOIN qr_node n ON n.id = s.node_id
-           ORDER BY s.scanned_at DESC LIMIT ?''', (limit,)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
 def qr_node_day_state(node_id, date):
     conn = get_conn()
     scan = conn.execute(

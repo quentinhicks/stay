@@ -35,7 +35,7 @@ STATE = ('domain', 'area', 'qr_node', 'nfc_tag', 'qr_gate_tag', 'qr_pending_chan
          'easing_pending', 'day_mark',
          'flow', 'flow_step',
          'ref_list', 'recurring_block', 'recurring_task', 'routine_item',
-         'location', 'bucket', 'person_bucket', 'calendar_source', 'deadline',
+         'location', 'calendar_source', 'deadline',
          'occasion',
          'block_group_task',
          'schedule_source', 'social_action', 'social_axis_level',
@@ -67,7 +67,6 @@ TITLES = {
     'social_log': 'Social — logged',
     'social_rep': 'Social — reps',
     'social_spec': 'Social — planned',
-    'interaction': 'People — interactions',
     'observation': 'Observations',
     'block_override': 'Block changes',
     'day_block': 'Blocks for this day only',
@@ -77,7 +76,6 @@ TITLES = {
     'block_feedback': 'Block feedback',
     'daily_todo': 'Day plan',
     'daily_review': 'Daily review',
-    'crm_night': 'CRM night',
 }
 
 

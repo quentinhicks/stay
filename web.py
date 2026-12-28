@@ -9,7 +9,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
 
 from flask import Flask, g, jsonify, redirect, render_template, request, send_from_directory
 
@@ -165,13 +164,6 @@ def _seed_calendars():
 
 if not os.environ.get('PT_SERVER'):
     _seed_calendars()
-
-
-def _parse_ts(ts):
-    dt = datetime.fromisoformat(ts.replace('Z', '+00:00').replace(' ', 'T'))
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
 
 
 def _touch_and_sync_inbox():

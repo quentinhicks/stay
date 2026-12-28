@@ -164,10 +164,6 @@ def card_from(data, user, now=None):
             'confirmed_at': _iso(now or datetime.now())}, None
 
 
-def card_words(c):
-    return 'card ending %s, limited to %s %s' % (c['last4'], dollars(c['limit_cents']), CARD_PERIODS[c['period']])
-
-
 BEAT_GAP_S = 180
 LAST_MIN = 30
 

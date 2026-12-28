@@ -480,28 +480,6 @@ def qr_judged_rows_for_node(node_id, from_date, to_date):
     return [dict(r) for r in rows]
 
 
-def qr_get_charge_log(limit=200):
-    conn = get_conn()
-    rows = conn.execute(
-        '''SELECT c.*, n.label FROM qr_charge_log c
-           JOIN qr_node n ON n.id = c.node_id
-           WHERE c.failure_reason IS NOT NULL
-           ORDER BY c.date DESC, c.id DESC LIMIT ?''', (limit,)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
-def qr_charges_between(from_date, to_date):
-    conn = get_conn()
-    rows = conn.execute(
-        '''SELECT node_id, date FROM qr_charge_log
-           WHERE date >= ? AND date <= ? AND failure_reason IS NOT NULL
-             AND charge_status NOT IN ('excused', 'unsure')''',
-        (from_date, to_date)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
 def qr_judgments_between(from_date, to_date):
     qr_ensure_charge_columns()
     conn = get_conn()

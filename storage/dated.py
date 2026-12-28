@@ -59,14 +59,6 @@ def _unpend_row(conn, kind, row_id, field):
         (kind, row_id, field))
 
 
-def _pendings_for(conn, kind, row_id):
-    return [{'field': r['field'], 'value': _pending_value(r['value']),
-             'apply_at': r['apply_at']}
-            for r in conn.execute(
-                '''SELECT * FROM easing_pending WHERE kind = ? AND row_id = ?
-                   ORDER BY apply_at''', (kind, row_id)).fetchall()]
-
-
 def revisions_for(kind, row_id, conn=None):
     own = conn is None
     conn = conn or get_conn()
